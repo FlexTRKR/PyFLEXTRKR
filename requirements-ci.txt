@@ -23,5 +23,6 @@ PyYAML
 pytz
 cftime
 
-# Testing
+# Testing (pytest-xdist: CI runs the tests in one process per CPU, pytest -n auto)
 pytest>=7.0
+pytest-xdist

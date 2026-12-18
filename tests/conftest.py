@@ -6,12 +6,15 @@ Markers
 local   Tests that require locally-available data (HPC / workstation only).
         Skip automatically on GitHub CI where no data is mounted.
 demo    Full end-to-end demo run (slow, needs data + multiple CPUs).
+slow    Synthetic but slow (about a minute each) checks that add little to faster cases of the same code; skipped unless
+        PYFLEXTRKR_RUN_SLOW=1 is set, so that CI stays short.
 
 Usage
 -----
 Run everything:           pytest tests/
 Skip local/demo tests:    pytest tests/ -m "not local and not demo"
 Run only local tests:     pytest tests/ -m local
+Also run the slow tests:  PYFLEXTRKR_RUN_SLOW=1 pytest tests/
 """
 
 import os
@@ -30,6 +33,10 @@ def pytest_configure(config):
     config.addinivalue_line(
         "markers",
         "demo: full end-to-end demo run (slow, needs data and multiple workers)"
+    )
+    config.addinivalue_line(
+        "markers",
+        f"slow: slow synthetic test, skipped unless {SLOW_ENV}=1 is set"
     )
 
 
@@ -60,6 +67,7 @@ def nfiles(request):
 # Auto-skip local/demo tests when no data root is found
 # ---------------------------------------------------------------------------
 DATA_ROOT_ENV = "PYFLEXTRKR_TEST_DATA"  # set this env-var on HPC/workstation
+SLOW_ENV = "PYFLEXTRKR_RUN_SLOW"        # set to 1 to run the tests marked slow
 
 
 def pytest_collection_modifyitems(config, items):
@@ -67,7 +75,12 @@ def pytest_collection_modifyitems(config, items):
     skip_local = pytest.mark.skip(
         reason=f"Requires local data: set {DATA_ROOT_ENV} env variable to enable."
     )
+    run_slow = os.environ.get(SLOW_ENV) == "1"
+    skip_slow = pytest.mark.skip(reason=f"Slow test: set {SLOW_ENV}=1 to run it.")
+    # Every collected test: skip the ones whose data or time the run does not provide
     for item in items:
+        if "slow" in item.keywords and not run_slow:
+            item.add_marker(skip_slow)
         if "local" in item.keywords and not data_available:
             item.add_marker(skip_local)
         if "demo" in item.keywords and not data_available:

@@ -123,7 +123,8 @@ class TestInteriorAgreement:
 
     @pytest.mark.parametrize("dx,bkg_rad,ny,nx", [
         (500.0,  11_000.0, 200, 200),   # NEXRAD/CSAPR kernel: radius=22 px
-        (100.0,  11_000.0, 400, 400),   # LASSO WRF kernel:    radius=110 px
+        # LASSO WRF kernel, radius=110 px: about a minute, so marked slow (the 22 px case runs the same code)
+        pytest.param(100.0,  11_000.0, 400, 400, marks=pytest.mark.slow),
     ])
     def test_interior_max_diff_below_threshold(self, dx, bkg_rad, ny, nx):
         """
@@ -257,7 +258,7 @@ class TestEdgeDifferenceQuantification:
 
     @pytest.mark.parametrize("dx,bkg_rad,ny,nx,label", [
         (500.0, 11_000.0, 300, 300, 'NEXRAD_500m'),
-        (100.0, 11_000.0, 400, 400, 'LASSO_100m'),
+        pytest.param(100.0, 11_000.0, 400, 400, 'LASSO_100m', marks=pytest.mark.slow),   # about a minute: slow
     ])
     def test_edge_vs_interior_difference(self, dx, bkg_rad, ny, nx, label, capsys):
         """
@@ -342,7 +343,7 @@ class TestClassificationEquivalence:
 
     @pytest.mark.parametrize("dx,bkg_rad,ny,nx,label", [
         (500.0, 11_000.0, 200, 200, 'NEXRAD_500m'),
-        (100.0, 11_000.0, 400, 400, 'LASSO_100m'),
+        pytest.param(100.0, 11_000.0, 400, 400, 'LASSO_100m', marks=pytest.mark.slow),   # about a minute: slow
     ])
     def test_sclass_arrays_identical(self, dx, bkg_rad, ny, nx, label):
         """sclass (convective/stratiform mask) must be elementally identical."""
@@ -357,7 +358,7 @@ class TestClassificationEquivalence:
 
     @pytest.mark.parametrize("dx,bkg_rad,ny,nx,label", [
         (500.0, 11_000.0, 200, 200, 'NEXRAD_500m'),
-        (100.0, 11_000.0, 400, 400, 'LASSO_100m'),
+        pytest.param(100.0, 11_000.0, 400, 400, 'LASSO_100m', marks=pytest.mark.slow),   # about a minute: slow
     ])
     def test_score_dilate_arrays_identical(self, dx, bkg_rad, ny, nx, label):
         """score_dilate (dilated convective core) must be elementally identical."""
