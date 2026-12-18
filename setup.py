@@ -36,6 +36,8 @@ setuptools.setup(
     install_requires=required,
     python_requires='>=3.11',
     include_package_data=True,
+    # Command-line tools: rowsdump shows the header of the Parquet track statistics (docs/rowstats.md)
+    entry_points={"console_scripts": ["rowsdump=pyflextrkr.rowsdump:main"]},
     project_urls={
         "Bug Tracker": "https://github.com/FlexTRKR/PyFLEXTRKR/issues",
         "Documentation": "https://github.com/FlexTRKR/PyFLEXTRKR",
