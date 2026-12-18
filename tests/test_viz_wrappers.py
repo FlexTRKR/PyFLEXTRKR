@@ -17,7 +17,7 @@ pytest.importorskip("cartopy")
 pytest.importorskip("yaml")
 
 from pyflextrkr.ft_utilities import load_config
-from pyflextrkr.visualization import mcs_cli, cell_cli, mcs_animation, cell_animation, animation, wrapper_common
+from pyflextrkr.visualization import mcs_cli, cell_cli, cli_common, mcs_animation, cell_animation, animation, wrapper_common
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXAMPLES = ['make_mcs_animation_wrf_tbze', 'make_mcs_animation_imerg_1panel', 'make_mcs_animation_himawari_tb', 'make_mcs_animation_imergv7_sahel']
@@ -389,3 +389,19 @@ pixel_path_name: 'mcstracking'
     load_config(str(config_file))                                  # the default: the tracking pipeline needs the folders
     assert (tmp_path / 'run' / 'tracking').is_dir() and (tmp_path / 'run' / 'stats').is_dir()
     assert (tmp_path / 'run' / 'mcstracking' / '20250101.0000_20250102.0000').is_dir()
+
+
+#-----------------------------------------------------------------------
+def test_mcs_animation_passes_the_field_and_outline_parameters():
+    """var2_levels, tb_nan_color and the outline parameters reach the plot command; not set, they are not in the command."""
+    base = dict(start_date='2025-01-01T00', end_date='2025-01-02T00', config_file='c.yml', figdir='f/', animation_dir='a/')
+    new = ('var2_levels', 'oob_color_l', 'oob_color_h', 'tb_nan_color', 'perim_color', 'perim_thick', 'perim_alpha')
+    argv = cli_common.options_to_argv(mcs_animation.plot_options(mcs_animation.complete_parameters(base)))
+    assert not [a for a in argv if a.lstrip('-') in new]
+    values = dict(var2_levels=[0.5, 1, 2], oob_color_l='white', oob_color_h='#00ffff', tb_nan_color='warm', perim_color='#8b0000',
+                  perim_thick=20, perim_alpha=0.8)
+    args = mcs_cli.parse_cmd_args(cli_common.options_to_argv(mcs_animation.plot_options(mcs_animation.complete_parameters({**base, **values}))))
+    assert {k: args[k] for k in new} == values
+    # Tb-only maps have no second field: its levels are not passed on
+    tb_only = mcs_animation.complete_parameters({**base, **values, 'data_type': 'tb'})
+    assert [mcs_animation.plot_options(tb_only)[k] for k in ('var2_levels', 'oob_color_l', 'oob_color_h')] == [None, None, None]

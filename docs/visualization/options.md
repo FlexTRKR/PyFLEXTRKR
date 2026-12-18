@@ -168,6 +168,26 @@ The MCS maps also keep the text of the colorbars inside the figure and have opti
 
 ![projections](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/projections.png)
 
+## Fields of the MCS maps: color levels and pixels without Tb
+
+Options of `plot_mcs_tracks.py` (and parameters of the same name in the MCS animation wrappers). Without them the maps look as before.
+
+| option | what it does |
+|---|---|
+| `--var2_levels L1 L2 ...` | color levels of the second field, precipitation [mm/h] or reflectivity [dBZ]: 2 or more increasing values. **Values below `L1` are not drawn**, so this also sets the plotting threshold (1-panel `tbpf` default: 2 3 4 5 6 8 10 15 20 30; 2-panel `tbpf`: 2 ... 20). The colormap is spread over the intervals, so adding levels changes the color of the levels that stay. The levels are the colorbar ticks. Ignored for `--product tb` |
+| `--oob_color_l`, `--oob_color_h` | colors outside the levels of the second field ("out of bounds"). `--oob_color_h`: values at and above the last level, on the map and in the upper arrow of the colorbar (default: the color of the last interval, so they cannot be told apart from it). `--oob_color_l`: below the first level. Those values are **not drawn** on the map, so this colors only the lower arrow of the colorbar; `white` shows that nothing is colored there (default: the color of the first level) |
+| `--tb_nan_color` | how pixels without Tb (NaN) are drawn. Default: not drawn, so the white background shows, which in the gray Tb colormaps looks like the coldest cloud. `warm`: exactly like the warmest Tb level, for hot clear-sky pixels that the tracking removed because their Tb is above `absolutetb_threshs` (e.g. above 330 K over deserts in model output converted from OLR). A color (e.g. `tan`): a color of their own, for real data gaps |
+
+```bash
+# rain from 0.5 mm/h; hot desert pixels without Tb drawn like the warmest Tb; all MCS outlines dark red and 20 km wide (2 pixels on a 10 km grid)
+python visualization/plot_mcs_tracks.py -s 2025-08-22T20 -e 2025-08-22T21 -c config/config_imerg_global_mcs_v3_2025.yml --panels 1 \
+    --extent -20 60 0 30 --subset 1 --var2_levels 0.5 1 2 3 4 5 6 8 10 15 20 30 \
+    --oob_color_l white --oob_color_h cyan --tb_nan_color warm --perim_color '#8b0000' --perim_thick 20 --output a/
+```
+
+Outline width: use `--perim_thick` [km]. `--perim_width` is **not** the width in pixels: with 2 no outline is drawn, 3 and 4 give a 1-pixel
+line and 5 gives 2 pixels (`masks.make_perimeter_structure`). The Tb-only maps use it by default (6, a 2-pixel line).
+
 ## Track style: path, symbol, number, halo
 
 All defaults are the looks of the old scripts. The options below change one element at a time:
