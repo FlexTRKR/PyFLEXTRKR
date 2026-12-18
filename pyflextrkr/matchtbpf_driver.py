@@ -5,9 +5,8 @@ import xarray as xr
 import time
 import logging
 import dask
-from dask.distributed import wait
 from pyflextrkr.ft_utilities import subset_files_timerange
-from pyflextrkr.trackstats_driver import adjust_position_continuous_simple
+from pyflextrkr.ftfunctions import anchor_to_reference, fill_reference_gaps
 # from pyflextrkr.matchtbpf_func import matchtbpf_singlefile
 
 def match_tbpf_tracks(config):
@@ -41,7 +40,6 @@ def match_tbpf_tracks(config):
     match_pixel_dt_thresh = config["match_pixel_dt_thresh"]
     # PBC position adjustment (same logic as trackstats_driver for CCS meanlon)
     pbc_direction = config.get("pbc_direction", "none")
-    pbc_max_domain_fraction = config.get("pbc_max_domain_fraction", 0.5)
 
     np.set_printoptions(threshold=np.inf)
     logger = logging.getLogger(__name__)
@@ -73,6 +71,12 @@ def match_tbpf_tracks(config):
     ir_cloudnumber = ds["cloudnumber"].values
     ir_mergecloudnumber = ds["merge_cloudnumber"].values
     ir_splitcloudnumber = ds["split_cloudnumber"].values
+    # Mean positions of the clouds (the reference of the PF positions at a periodic boundary), the fill value as NaN
+    ir_meanpos = {}
+    if pbc_direction != "none":
+        for coord in ("lon", "lat"):
+            mean = ds[f"mean{coord}"]
+            ir_meanpos[coord] = np.where(mean.values == mean.attrs.get("_FillValue", np.nan), np.nan, mean.values)
 
     #########################################################################################
     # Find cloudid files and get their basetime
@@ -87,22 +91,11 @@ def match_tbpf_tracks(config):
     cloudidfile_basetime = infiles_info[1]
     nfiles = len(cloudidfile_list)
 
-    # Compute lon/lat jump thresholds for PBC position adjustment.
-    # Uses the same formula as trackstats_driver: pbc_max_domain_fraction * n * d.
-    thresh_lon = None
-    thresh_lat = None
+    # Periods of the longitude / latitude in the periodic directions (only those)
+    periods = {}
     if pbc_direction != "none" and nfiles > 0:
-        _dspix = xr.open_dataset(cloudidfile_list[0])
-        _lon2d = _dspix["longitude"].values
-        _lat2d = _dspix["latitude"].values
-        _nx = _lon2d.shape[1] if _lon2d.ndim == 2 else len(_lon2d)
-        _ny = _lat2d.shape[0] if _lat2d.ndim == 2 else len(_lat2d)
-        _dx = float(np.abs(np.median(np.diff(_lon2d[0, :] if _lon2d.ndim == 2 else _lon2d))))
-        _dy = float(np.abs(np.median(np.diff(_lat2d[:, 0] if _lat2d.ndim == 2 else _lat2d))))
-        thresh_lon = pbc_max_domain_fraction * _nx * _dx
-        thresh_lat = pbc_max_domain_fraction * _ny * _dy
-        _dspix.close()
-        logger.info(f"PBC adjustment thresholds: lon={thresh_lon:.4f} lat={thresh_lat:.4f} deg (pbc_direction={pbc_direction})")
+        from pyflextrkr.matchtbpf_rows import pbc_periods
+        periods = pbc_periods(cloudidfile_list[0], pbc_direction)
 
     #########################################################################################
     # Find precipitation feature in each mcs
@@ -163,6 +156,7 @@ def match_tbpf_tracks(config):
     elif run_parallel >= 1:
         # Trigger dask computation
         final_result = dask.compute(*results)
+        from dask.distributed import wait       # only the parallel mode needs the `distributed` package (the CI environment has none)
         wait(final_result)
     else:
         sys.exit('Valid parallelization flag not provided.')
@@ -178,6 +172,7 @@ def match_tbpf_tracks(config):
     # Make a variable list and get attributes from one of the returned dictionaries
     # Loop over each return results till one that is not None
     counter = 0
+    var_names = None
     while counter < nfiles:
         if final_result[counter] is not None:
             var_names = list(final_result[counter][0].keys())
@@ -186,6 +181,9 @@ def match_tbpf_tracks(config):
             var_names_2d = final_result[counter][2]
             break
         counter += 1
+    if var_names is None:
+        logger.critical("No cloudid file matched any MCS track. Tracking will now exit.")
+        sys.exit(1)
 
     # Loop over variable list to create the dictionary entry
     pf_dict = {}
@@ -215,24 +213,16 @@ def match_tbpf_tracks(config):
                 if iResult[ivar].ndim == 2:
                     pf_dict[ivar][trackindices,timeindices,:] = iResult[ivar]
 
-    # Adjust PF lon and lat variables for PBC continuity across periodic boundaries.
-    # trackstats_driver does this for CCS meanlon/meanlat via adjust_positions_for_tracks;
-    # here we apply the same per-track temporal unwrap to every _lon and _lat variable.
-    for _thresh, _suffix in [(thresh_lon, "_lon"), (thresh_lat, "_lat")]:
-        if _thresh is None:
-            continue
-        _var_names = [v for v in var_names if _suffix in v]
-        logger.info(f"Applying PBC {_suffix} adjustment to: {_var_names}")
-        for ivar in _var_names:
-            arr = pf_dict[ivar]  # shape: (numtracks, maxtracklength, nmaxpf)
-            for itrack in range(numtracks):
-                for ipf in range(nmaxpf):
-                    ts = arr[itrack, :, ipf]
-                    if np.any(~np.isnan(ts)):
-                        adjusted, _ = adjust_position_continuous_simple(
-                            ts, _thresh, pbc_max_domain_fraction
-                        )
-                        arr[itrack, :, ipf] = adjusted
+    # Periodic boundary: move every PF position by whole periods to the side of the mean position of its cloud (meanlon, meanlat:
+    # continuous along the track, trackstats_driver), one value at a time (the same as matchtbpf_rows)
+    for coord, period in periods.items():
+        names = [v for v in var_names if (f"_{coord}" in v or f"core{coord}" in v) and pf_dict[v].ndim == 3]
+        logger.info(f"Moving to the side of mean{coord} (period {period:.4f}): {names}")
+        reference = ir_meanpos[coord]
+        offsets = np.arange(numtracks + 1) * maxtracklength
+        reference = fill_reference_gaps(reference.ravel(), offsets).reshape(reference.shape)[:, :, None]
+        for ivar in names:
+            pf_dict[ivar] = anchor_to_reference(pf_dict[ivar], reference, period)
 
     # Define a dataset containing all PF variables
     varlist = {}

@@ -21,6 +21,10 @@ if __name__ == '__main__':
     config_file = sys.argv[1]
     config = load_config(config_file)
 
+    stats_format = config.get("stats_format", "dense")
+    if stats_format not in ("dense", "rows"):
+        sys.exit(f"stats_format must be 'dense' or 'rows', not '{stats_format}'")
+
     ################################################################################################
     # Parallel processing options
     run_parallel = config.get('run_parallel', 0)
@@ -73,4 +77,19 @@ if __name__ == '__main__':
 
     # Step 6 - Map tracking to pixel files
     if config.get('run_mapfeature', False):
-        mapfeature_driver(config)
+        if stats_format == "rows":
+            from pyflextrkr.mapfeature_rows import mapfeature_driver_rows
+            mapfeature_driver_rows(config)
+        else:
+            mapfeature_driver(config)
+
+    # Step 7 - Optional: rain rate matched to the cells at every time (cellpcp_* keys, pyflextrkr/cellpcp_driver.py)
+    # The import is here so that a run without this step is unchanged
+    if config.get('run_cellpcp', False):
+        from pyflextrkr.cellpcp_driver import cellpcp_driver
+        cellpcp_driver(config)
+
+    # Step 8 - Optional: write dense netCDF from row tables (stats_format: rows, run_dense_netcdf: True)
+    if stats_format == "rows" and config.get("run_dense_netcdf", False):
+        from pyflextrkr.rowstats import write_dense_netcdf_of_run
+        write_dense_netcdf_of_run(config, [config['trackstats_filebase']])

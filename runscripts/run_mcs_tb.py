@@ -22,6 +22,10 @@ if __name__ == '__main__':
     config_file = sys.argv[1]
     config = load_config(config_file)
 
+    stats_format = config.get("stats_format", "dense")
+    if stats_format not in ("dense", "rows"):
+        sys.exit(f"stats_format must be 'dense' or 'rows', not '{stats_format}'")
+
     # Specify track statistics file basename and pixel-level output directory
     # for mapping track numbers to pixel files
     trackstats_filebase = config['trackstats_filebase']  # All Tb tracks
@@ -68,16 +72,35 @@ if __name__ == '__main__':
 
     # Step 5 - Identify MCS using Tb
     if config['run_identifymcs']:
-        mcsstats_filename = identifymcs_tb(config)
+        if stats_format == "rows":
+            from pyflextrkr.identifymcs_tb_rows import identifymcs_tb_rows
+            mcsstats_filename = identifymcs_tb_rows(config)
+        else:
+            mcsstats_filename = identifymcs_tb(config)
 
     # Step 6 - Map tracking to pixel files
     if config['run_mapfeature']:
         # Map Tb-only MCS track numbers to pixel files (provide outpath_basename keyword)
-        mapfeature_driver(config, trackstats_filebase=mcstbstats_filebase, outpath_basename=mcstbmap_outpath)
+        if stats_format == "rows":
+            from pyflextrkr.mapfeature_rows import mapfeature_driver_rows
+            mapfeature_driver_rows(config, trackstats_filebase=mcstbstats_filebase, outpath_basename=mcstbmap_outpath)
+        else:
+            mapfeature_driver(config, trackstats_filebase=mcstbstats_filebase, outpath_basename=mcstbmap_outpath)
         # Map all Tb track numbers to pixel level files (provide outpath_basename keyword)
         # mapfeature_driver(config, trackstats_filebase=trackstats_filebase, outpath_basename=alltrackmap_outpath)
 
     # Step 7 - Movement speed calculation
     if config['run_speed']:
         # For Tb-only MCS tracking, provide trackstats_filebase and pixelpath_basename keywords
-        movement_speed(config, trackstats_filebase=mcstbstats_filebase, pixelpath_basename=mcstbmap_outpath)
+        if stats_format == "rows":
+            from pyflextrkr.movement_speed_rows import movement_speed_rows
+            movement_speed_rows(config, trackstats_filebase=mcstbstats_filebase, pixelpath_basename=mcstbmap_outpath)
+        else:
+            movement_speed(config, trackstats_filebase=mcstbstats_filebase, pixelpath_basename=mcstbmap_outpath)
+
+    # Step 8 - Optional: write dense netCDF from row tables (stats_format: rows, run_dense_netcdf: True)
+    if stats_format == "rows" and config.get("run_dense_netcdf", False):
+        from pyflextrkr.rowstats import write_dense_netcdf_of_run
+        # The statistics of the last step that ran: speed (final), else identifymcs (MCS tracks), else trackstats
+        preferred = [config['mcsfinal_filebase']] if config['run_speed'] else []
+        write_dense_netcdf_of_run(config, preferred + [mcstbstats_filebase, trackstats_filebase])

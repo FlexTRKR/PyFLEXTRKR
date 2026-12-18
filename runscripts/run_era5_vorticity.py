@@ -24,6 +24,10 @@ if __name__ == '__main__':
     config_file = sys.argv[1]
     config = load_config(config_file)
 
+    stats_format = config.get("stats_format", "dense")
+    if stats_format not in ("dense", "rows"):
+        sys.exit(f"stats_format must be 'dense' or 'rows', not '{stats_format}'")
+
     ################################################################################################
     # Parallel processing options
     if config['run_parallel'] == 1:
@@ -63,5 +67,14 @@ if __name__ == '__main__':
 
     # Step 5 - Map tracking to pixel files
     if config['run_mapfeature']:
-        mapfeature_driver(config)
+        if stats_format == "rows":
+            from pyflextrkr.mapfeature_rows import mapfeature_driver_rows
+            mapfeature_driver_rows(config)
+        else:
+            mapfeature_driver(config)
+
+    # Step 6 - Optional: write dense netCDF from row tables (stats_format: rows, run_dense_netcdf: True)
+    if stats_format == "rows" and config.get("run_dense_netcdf", False):
+        from pyflextrkr.rowstats import write_dense_netcdf_of_run
+        write_dense_netcdf_of_run(config, [config['trackstats_filebase']])
 
