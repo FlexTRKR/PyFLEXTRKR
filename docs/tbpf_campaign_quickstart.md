@@ -9,6 +9,7 @@ where the results go. The details are in [tbpf_mcs_workflow.md](tbpf_mcs_workflo
 - [2. What you fill in](#2-what-you-fill-in)
 - [3. Write the jobs, read them, submit them](#3-write-the-jobs-read-them-submit-them)
 - [4. Check the run and read the results](#4-check-the-run-and-read-the-results)
+- [Example: a HEALPix Zarr store](#example-a-healpix-zarr-store)
 - [Data that are not hourly](#data-that-are-not-hourly)
 - [Further reading](#further-reading)
 
@@ -52,6 +53,7 @@ Copy the config template that is closest to your data. The capitalized words in 
 | model output already on a latitude-longitude grid (OLR + precipitation, one file per time) | [config_mcs_tbpf_e3sm_0p1deg_template.yml](../config/config_mcs_tbpf_e3sm_0p1deg_template.yml) |
 | satellite Tb + precipitation (the combined Tb + IMERG files) | [config_mcs_tbpf_imergv7_global_template.yml](../config/config_mcs_tbpf_imergv7_global_template.yml) |
 | raw model output on another grid (e.g. cubed sphere), remapped to latitude-longitude by the first step of every track job | [config_mcs_tbpf_scream_ne1024pg2_0p1deg_template.yml](../config/config_mcs_tbpf_scream_ne1024pg2_0p1deg_template.yml) ([A new model data set](tbpf_mcs_workflow.md#a-new-model-data-set)) |
+| OLR + precipitation on a HEALPix grid, all times in one Zarr store (a local store or one in an intake catalog) | [config_mcs_tbpf_healpix_zarr_template.yml](../config/config_mcs_tbpf_healpix_zarr_template.yml) ([example](#example-a-healpix-zarr-store)) |
 
 The file paths in the templates (land mask, model grid files, the NCO programs of the remap step) are those on NERSC Perlmutter: replace them on
 another system. The Slurm templates ([slurm_tbpf_mcstracking_track.sh](../config/slurm_tbpf_mcstracking_track.sh),
@@ -88,6 +90,7 @@ The thresholds of the tracking (Tb, area, duration) are those of the published g
 | raw model output (remap template only) | `--raw-dir` (fills `RAW_DIR`) | `--raw-dir /path/to/raw_output` |
 | Slurm | `--account` (required), `--qos` (default `regular`), `--mail-user` | `--account <account>` |
 | layout | `--layout`: `split` (default: a track job per month, all at once, then a stats job that stitches the months: much faster for a year of global data) or `single` (one job of all steps per year, on one node; recommended for the [MCS-IDC tracking](tbradar_mcs_idc.md#many-months-a-campaign)) | default |
+| months per job | `--chunk-months` (default 12): the months that are joined | `--chunk-months 13` for 13 months |
 | size of the stats job (`--layout split`) | `--stats-nodes` (1 to 4; 4 for a year), `--stats-time` (default `06:00:00`; `02:00:00` with 4 nodes for a year) | `--stats-nodes 4 --stats-time 02:00:00` |
 | Python environment of the jobs | `--python-env` (default: the environment that runs the generator) | `--python-env /path/to/conda/env` |
 | keep the code of the jobs fixed | `--pin-code`: the jobs import the checkout of the generator, not whatever your installed copy holds when they start | |
@@ -167,6 +170,48 @@ ds = load_trackstats("stats/mcs_tracks_final_20090101.0000_20100101.0000.nc")   
 
 and convert between the two forms with `runscripts/convert_stats.py to-dense` or `to-rows`
 ([rowstats.md](rowstats.md), [Reading the outputs](tbpf_mcs_workflow.md#reading-the-outputs)).
+
+## Example: a HEALPix Zarr store
+
+The global UM simulation of the km-scale hackathon (glm.n2560_RAL3p3) is one Zarr store with all hourly times on the HEALPix grid at zoom 9 (about 13 km):
+
+```
+/path/to/UM/um.PT1H.hp_z9.zarr      dimensions: time, healpix_index; variables: rlut [W m-2], pr [kg m-2 s-1], ...; crs: healpix_nside 512, nested order
+```
+
+**The input keys** of the template ([config_mcs_tbpf_healpix_zarr_template.yml](../config/config_mcs_tbpf_healpix_zarr_template.yml)):
+
+```yaml
+input_format: zarr
+healpix_path: INPUT_DIR/            # filled by --input-dir: the folder of the store
+healpix_basename: um.PT1H.hp_z9     # the name of the store without .zarr
+cell_dimname: null                  # the pixel dimension; null: found automatically (here healpix_index, in most stores cell)
+olr2tb: True
+olr_varname: rlut
+pcp_varname: pr
+pcp_convert_factor: 3600.0          # kg m-2 s-1 to mm/h
+landmask_filename: /path/to/IMERG_landmask_180W-180E_60S-60N.nc    # its grid (0.1 degree) is the grid of the tracking
+area_method: latlon
+```
+
+- **The store** must have the nested pixel order and a variable or coordinate `crs` with the attribute `healpix_nside`.
+- **The grid of the tracking** is that of the land mask file: each grid cell takes the value of the HEALPix pixel that contains its center. Use a zoom level whose
+  pixels are about as large as the grid cells (zoom 9, 13 km, for 0.1 degree).
+- **A store in an intake catalog**: use `catalog_file`, `catalog_location`, `catalog_source` and `catalog_params` in place of `healpix_path` and `healpix_basename`
+  (they are in the template as comments).
+- **Times without data** (the last hour of this store has no OLR) are skipped by `miss_thresh`, like missing files, and the output check counts them.
+- **The MCS masks on the HEALPix grid** are written by the stats job (`run_remap_healpix: True`): one store `mcstracking/mcs_mask_hp8_v1_<dates>.zarr` under `--root-path`, with the zoom
+  level and the names of `zarr_output_presets`.
+
+**The campaign** (13 months, February 2020 to February 2021, joined in one stats job):
+
+```bash
+python generate_tbpf_mcstracking_scripts.py -s 2020-02 -e 2021-02 --chunk-months 13 -c config_mcs_tbpf_healpix_zarr_template.yml -o campaign_um \
+    --input-dir /path/to/UM --root-path $SCRATCH/mcs_tbpf/um --account <account> --stats-nodes 4 --stats-time 02:00:00
+```
+
+`--chunk-months 13` keeps the 13 months in one chunk, so that the tracks cross the end of every month; the default (12) would make a second chunk of the last month.
+Add `--submit` when the files look right, as in [step 3](#3-write-the-jobs-read-them-submit-them).
 
 ## Data that are not hourly
 
