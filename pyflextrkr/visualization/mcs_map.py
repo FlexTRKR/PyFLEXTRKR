@@ -9,6 +9,8 @@ entries of plot_info: variable, levels, colormap, labels, titles), so one plot f
 
     plot_map_2panels   Tb (a) and the second field with the MCS shaded by track number (b), side by side or stacked
     plot_map_1panel    Tb and the second field on one axes, MCS outlined in a color per track
+    tb_layers          the Tb field and the layer of the pixels without Tb (plot_info['tb_nan_color'])
+    var2_colors        colormap and norm of the second field with the colors outside its levels (oob_color_l, oob_color_h)
     work_for_time_loop reads one pixel-level file, makes the dictionaries and calls the plot function
 
 Called by: runner.run_frames (from mcs_cli.main), serial or on Dask workers.
@@ -107,6 +109,61 @@ def figure_layout(panels, has_var2, layout='top_bottom', cbar_thickness=None, cb
         update['top'] = 1.0 - margins_in[0] / height
         update['bottom'] = margins_in[1] / height
     return dict(gridspec=gridspec, update=update, cb_gridspec=cb_gridspec)
+
+#-----------------------------------------------------------------------
+def tb_layers(tb, tb_levels, tb_nan_color=None):
+    """
+    The Tb field to plot, and the layer of the pixels without Tb.
+
+    Args:
+        tb: 2D array of brightness temperature (NaN: no value)
+        tb_levels: color levels of Tb
+        tb_nan_color: how the pixels without Tb are drawn
+            None (default): not drawn, the white background of the figure shows
+            'warm': they get the highest Tb level, so they look exactly like the warmest pixels (e.g. hot clear-sky pixels that
+                the tracking removed because their Tb is above absolutetb_threshs)
+            a matplotlib color: they are drawn in this color (e.g. data gaps)
+
+    Returns:
+        tb_plot: masked array to draw with the Tb colormap
+        nan_layer: masked array (1 where there is no Tb, masked elsewhere) to draw in tb_nan_color, or None (no such layer)
+    """
+    if tb_nan_color == 'warm':
+        values = np.asarray(tb)
+        return np.ma.masked_array(np.where(np.isnan(values), np.max(tb_levels), values)), None
+    tb_plot = np.ma.masked_where((np.isnan(tb)), tb)
+    missing = np.isnan(np.asarray(tb))
+    if tb_nan_color is None or not missing.any():
+        return tb_plot, None
+    return tb_plot, np.ma.masked_where(~missing, np.ones(missing.shape))
+
+#-----------------------------------------------------------------------
+def var2_colors(cmap, levels, oob_color_l=None, oob_color_h=None):
+    """
+    Colormap and norm of the second field, with the colors outside its levels.
+
+    Args:
+        cmap: matplotlib colormap of the second field
+        levels: color levels
+        oob_color_l: color below the first level (None: the first color of the colormap). The plot functions do not draw values
+            below the first level, so it shows in the lower arrow of the colorbar only
+        oob_color_h: color at and above the last level (None: those values get the color of the last interval)
+
+    Returns:
+        cmap: the colormap (a copy if one of the colors is given: the colormap that was passed in is not changed)
+        norm: BoundaryNorm of the levels
+    """
+    if oob_color_l is not None or oob_color_h is not None:
+        cmap = cmap.copy()
+        if oob_color_l is not None:
+            cmap.set_under(oob_color_l)
+        if oob_color_h is not None:
+            cmap.set_over(oob_color_h)
+    # With clip=True the colors outside the levels are never used: values above the last level get the color of the last interval on
+    # the map, and the arrows of the colorbar get the colors of the end intervals. So it must be off if either color is given
+    # (a side without a color then keeps the color of its end interval, as with clip=True)
+    clip = oob_color_l is None and oob_color_h is None
+    return cmap, mpl.colors.BoundaryNorm(levels, ncolors=cmap.N, clip=clip)
 
 #-----------------------------------------------------------------------
 def plot_map_2panels(pixel_dict, plot_info, map_info, track_dict):
@@ -359,8 +416,12 @@ def plot_map_2panels(pixel_dict, plot_info, map_info, track_dict):
 
     cmap = plt.get_cmap(cmaps['tb_cmap'])
     norm = mpl.colors.BoundaryNorm(levels['tb_levels'], ncolors=cmap.N, clip=True)
-    tb_masked = np.ma.masked_where((np.isnan(tb)), tb)
+    tb_masked, nan_layer = tb_layers(tb, levels['tb_levels'], plot_info.get('tb_nan_color'))
     cf1 = ax1.pcolormesh(lon, lat, tb_masked, norm=norm, cmap=cmap, transform=data_proj, zorder=2)
+    if nan_layer is not None:
+        # pixels without Tb in their own color
+        ax1.pcolormesh(lon, lat, nan_layer, cmap=mpl.colors.ListedColormap([plot_info['tb_nan_color']]), vmin=0, vmax=1,
+                       transform=data_proj, zorder=2)
     # Overplot cloudtracknumber boundary
     # Overlay boundary of cloudtracknumber on Tb
     Tn = np.ma.masked_where(tn_perim == 0, tn_perim)
@@ -429,8 +490,8 @@ def plot_map_2panels(pixel_dict, plot_info, map_info, track_dict):
                              cmap=cmap, transform=data_proj, zorder=2, alpha=tn_alpha)
 
     # Second field (precipitation, reflectivity)
-    cmap = plt.get_cmap(cmaps['var2_cmap'])
-    norm = mpl.colors.BoundaryNorm(levels['var2_levels'], ncolors=cmap.N, clip=True)
+    cmap, norm = var2_colors(plt.get_cmap(cmaps['var2_cmap']), levels['var2_levels'],
+                             plot_info.get('oob_color_l'), plot_info.get('oob_color_h'))
     if var2_mask_le:
         var2_masked = np.ma.masked_where(((var2 <= min(levels['var2_levels']))), var2)
     else:
@@ -439,7 +500,7 @@ def plot_map_2panels(pixel_dict, plot_info, map_info, track_dict):
     # Colorbar
     cax2 = plt.subplot(gs[1,1])
     cb2 = plt.colorbar(cf2, cax=cax2, label=cblabels['var2_label'], ticks=cbticks['var2_ticks'],
-                       extend='both', orientation=cb_orientation)
+                       extend='both', orientation=cb_orientation, format=plot_info.get('var2_cb_format'))
     # Turn off minor ticks on colorbar
     if cb_minorticks_off:
         cb2.ax.minorticks_off()
@@ -740,8 +801,12 @@ def plot_map_1panel(pixel_dict, plot_info, map_info, track_dict):
     # Tb
     cmap = plt.get_cmap(cmaps['tb_cmap'])
     norm = mpl.colors.BoundaryNorm(levels['tb_levels'], ncolors=cmap.N, clip=True)
-    tb_masked = np.ma.masked_where((np.isnan(tb)), tb)
+    tb_masked, nan_layer = tb_layers(tb, levels['tb_levels'], plot_info.get('tb_nan_color'))
     cf1 = ax1.pcolormesh(lon, lat, tb_masked, norm=norm, cmap=cmap, transform=data_proj, zorder=2, alpha=tb_alpha)
+    if nan_layer is not None:
+        # pixels without Tb in their own color (opaque, so that it is the color that was asked for); the second field is drawn above
+        ax1.pcolormesh(lon, lat, nan_layer, cmap=mpl.colors.ListedColormap([plot_info['tb_nan_color']]), vmin=0, vmax=1,
+                       transform=data_proj, zorder=2)
     # Overplot cloudtracknumber boundary
     cmap = plt.get_cmap(cmaps['tn_cmap'])
     Tn = np.ma.masked_where(tn_perim == 0, tn_perim)
@@ -755,8 +820,8 @@ def plot_map_1panel(pixel_dict, plot_info, map_info, track_dict):
         mcsperim_color = perim_color
     if var2 is not None:
         # Second field (precipitation, reflectivity)
-        cmap = plt.get_cmap(cmaps['var2_cmap'])
-        norm = mpl.colors.BoundaryNorm(levels['var2_levels'], ncolors=cmap.N, clip=True)
+        cmap, norm = var2_colors(plt.get_cmap(cmaps['var2_cmap']), levels['var2_levels'],
+                                 plot_info.get('oob_color_l'), plot_info.get('oob_color_h'))
         if var2_mask_le:
             var2_masked = np.ma.masked_where(((var2 <= min(levels['var2_levels']))), var2)
         else:
@@ -772,7 +837,7 @@ def plot_map_1panel(pixel_dict, plot_info, map_info, track_dict):
     if var2 is not None:
         # Second field Colorbar
         cb2 = plt.colorbar(cf2, cax=cax2, label=cblabels['var2_label'], ticks=cbticks['var2_ticks'],
-                           extend='both', orientation='vertical')
+                           extend='both', orientation='vertical', format=plot_info.get('var2_cb_format'))
         if cb_minorticks_off:
             cb2.ax.minorticks_off()
 

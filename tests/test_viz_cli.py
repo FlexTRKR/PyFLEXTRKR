@@ -253,3 +253,21 @@ def test_library_modules_import_only_what_they_use_without_cycles():
                  'legacy', 'mcs_map', 'mcs_cli', 'mcs_animation', 'cell_map', 'cell_cli', 'cell_animation', 'wrapper_common', 'generic_map',
                  'generic_cli', 'cartesian_map', 'cartesian_cli']:
         importlib.import_module(f'pyflextrkr.visualization.{name}')
+
+
+#-----------------------------------------------------------------------
+def test_var2_levels_and_tb_nan_color_options():
+    # not given: None, so the maps look as before
+    args = mcs_cli.parse_cmd_args(REQUIRED)
+    assert args['var2_levels'] is None and args['tb_nan_color'] is None
+    args = mcs_cli.parse_cmd_args(REQUIRED + ['--var2_levels', '0.5', '1', '2', '--tb_nan_color', 'warm'])
+    assert args['var2_levels'] == [0.5, 1., 2.] and args['tb_nan_color'] == 'warm'
+    assert mcs_cli.parse_cmd_args(REQUIRED + ['--tb_nan_color', '#d2b48c'])['tb_nan_color'] == '#d2b48c'
+    # one level, levels that do not increase and an unknown color stop the program before any frame is plotted
+    assert args['oob_color_l'] is None and args['oob_color_h'] is None
+    oob = mcs_cli.parse_cmd_args(REQUIRED + ['--oob_color_l', 'white', '--oob_color_h', '#00ffff'])
+    assert oob['oob_color_l'] == 'white' and oob['oob_color_h'] == '#00ffff'
+    for bad in (['--var2_levels', '1'], ['--var2_levels', '2', '1'], ['--var2_levels', '1', '1'], ['--tb_nan_color', 'no-such-color'],
+                ['--oob_color_l', 'no-such-color'], ['--oob_color_h', 'warm']):
+        with pytest.raises(SystemExit):
+            mcs_cli.parse_cmd_args(REQUIRED + bad)

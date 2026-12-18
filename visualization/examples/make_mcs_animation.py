@@ -140,6 +140,17 @@ track_halo_width = None     # halo width [points]
 track_halo_alpha = None     # halo transparency
 show_pfdiam = False         # PF diameter circles on panel (b), and their entry in the legend
 
+# Fields and MCS outlines (None: the default look)
+var2_levels = None          # color levels of precipitation or reflectivity, e.g. [0.5, 1, 2, 3, 4, 5, 6, 8, 10, 15, 20, 30]; the first level is
+                            # the plotting threshold (1-panel tbpf default: 2 ... 30 mm/h)
+oob_color_l = None          # color below the first level (not drawn on the map: the lower arrow of the colorbar), e.g. 'white'
+oob_color_h = None          # color of values at and above the last level (map and upper arrow), e.g. 'cyan'
+tb_nan_color = None         # pixels without Tb: None = not drawn (white), 'warm' = like the warmest Tb, or a color (data gaps)
+perim_color = None          # one color for all MCS outlines (1 panel default: a color per track); with --set write a hex color in
+                            # quotes, e.g. --set "perim_color='#8b0000'" (an unquoted # starts a YAML comment)
+perim_thick = None          # outline width in km (default 10: one pixel on a 10 km grid; 20: two pixels)
+perim_alpha = None          # outline transparency (only with perim_color)
+
 # Colorbars (None: the layout of the old scripts)
 cbar_thickness = None       # thickness as a fraction of the map width (colorbars at the right) or height (below it)
 cbar_spacing = None         # 1 panel: the gap between the 2 colorbars as a fraction of the map width

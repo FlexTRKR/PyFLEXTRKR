@@ -21,6 +21,7 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 import matplotlib.pyplot as plt
+from matplotlib.colors import is_color_like
 import warnings
 from pyflextrkr.ft_utilities import load_config, subset_files_timerange
 from pyflextrkr.visualization import cli_common, legacy
@@ -36,6 +37,19 @@ from pyflextrkr.visualization import mcs_map
 #-----------------------------------------------------------------------
 def parse_cmd_args(argv=None, legacy_name=None):
     # Define and retrieve the command-line arguments...
+    """
+    Parse and check the command-line arguments of plot_mcs_tracks.py.
+
+    Args:
+        argv: list of strings (default: None = sys.argv[1:])
+            Command-line arguments.
+        legacy_name: string (default: None)
+            Name of an earlier script that calls this one (for its deprecation message).
+
+    Returns:
+        args: dictionary
+            The arguments by name.
+    """
     parser = argparse.ArgumentParser(
         description="Plot MCS tracks on Tb & precipitation (or radar reflectivity) snapshots for a user-defined subset domain."
     )
@@ -46,9 +60,22 @@ def parse_cmd_args(argv=None, legacy_name=None):
     parser.add_argument("--panels", type=int, default=2, choices=[1, 2],
                         help="1 panel (Tb and the second field on one map, MCS outlined by track) or 2 panels (Tb | second field with the MCS shaded)")
     parser.add_argument("--tb_varname", default='tb', help="Tb variable name in the pixel-level files")
+    parser.add_argument("--tb_nan_color", default=None,
+                        help="how pixels without Tb (NaN) are drawn: a color, or 'warm' = like the warmest Tb level (default: not drawn, "
+                             "the white background shows, which looks like the coldest cloud in the gray Tb colormaps)")
+    parser.add_argument("--var2_levels", type=float, nargs='+', default=None,
+                        help="color levels of the second field (precipitation [mm/h] or reflectivity [dBZ]): 2 or more increasing values. "
+                             "Values below the first level are not drawn; the colormap is spread over the intervals and the levels are "
+                             "the colorbar ticks (default: the levels of the product, e.g. 2 ... 30 mm/h for 1-panel tbpf)")
     parser.add_argument("--var2_varname", "--dbz_varname", dest="var2_varname", default=None,
                         help="variable name of the second field in the pixel-level files (default: precipitation for tbpf, "
                              "reflectivity_comp for tbze; 'reflectivity_lowlevel' is the low-level reflectivity)")
+    parser.add_argument("--oob_color_l", default=None,
+                        help="color below the first level of the second field (out of bounds, low). Values below the first level are not "
+                             "drawn on the map, so this is the color of the lower arrow of its colorbar (default: the color of the first level)")
+    parser.add_argument("--oob_color_h", default=None,
+                        help="color of the second field at and above its last level (out of bounds, high): on the map and the upper arrow of "
+                             "the colorbar (default: the color of the last interval)")
     parser.add_argument("--track_smooth", type=int, default=1,
                         help="use the smoothed track center (meanlon_smooth, meanlat_smooth) if the stats file has it (0:no, 1:yes)")
     parser.add_argument("--perim_thick", type=float, default=None, help="MCS outline width [km] (default 10, 6 for 1-panel tbze)")
@@ -73,6 +100,16 @@ def parse_cmd_args(argv=None, legacy_name=None):
         # Defaults of the old script that is being replaced
         parser.set_defaults(**legacy.defaults(legacy_name))
     args = parser.parse_args(argv)
+    # Values that argparse cannot check: stop before any frame is plotted
+    levels = args.var2_levels
+    if levels is not None and (len(levels) < 2 or any(b <= a for a, b in zip(levels[:-1], levels[1:]))):
+        parser.error("--var2_levels needs 2 or more increasing values")
+    if args.tb_nan_color is not None and args.tb_nan_color != 'warm' and not is_color_like(args.tb_nan_color):
+        parser.error(f"--tb_nan_color {args.tb_nan_color!r} is neither a color nor 'warm'")
+    for name in ('oob_color_l', 'oob_color_h'):
+        color = getattr(args, name)
+        if color is not None and not is_color_like(color):
+            parser.error(f"--{name} {color!r} is not a color")
     return cli_common.args_to_dict(args)
 
 #-----------------------------------------------------------------------
@@ -244,6 +281,15 @@ def main(argv=None, legacy_name=None):
         extra = {'dpi': 200, 'fontsize': 13, 'tracknumber_fontsize': 10, 'perim_width': 6,
                  'tb_alpha': 0.7, 'grid_zorder': 1, 'cb_minorticks_off': False, 'title_style': 'plain',
                  'perim_zorder': 2}
+    # Levels of the second field from the command line replace those of the product (the first one is the plotting threshold)
+    var2_cb_format = None                 # labels of the colorbar: None = the default of matplotlib
+    if args_dict.get('var2_levels') is not None:
+        if var2_varname is None:
+            print("WARNING: --var2_levels is ignored: the product 'tb' has no second field")
+        else:
+            var2_levels = list(args_dict['var2_levels'])
+            var2_ticks = var2_levels
+            var2_cb_format = '%g'         # 0.5, 1, 2 ... (not 1.0, 2.0)
     if var2_varname is not None:
         levels = {'tb_levels': tb_levels, 'var2_levels': var2_levels}
         cbticks = {'tb_ticks': tb_ticks, 'var2_ticks': var2_ticks}
@@ -282,7 +328,11 @@ def main(argv=None, legacy_name=None):
         'cbticks': cbticks,
         'cblabels': cblabels,
         'tb_varname': args_dict.get('tb_varname'),
+        'tb_nan_color': args_dict.get('tb_nan_color'),
         'var2_varname': var2_varname,
+        'var2_cb_format': var2_cb_format,
+        'oob_color_l': args_dict.get('oob_color_l'),
+        'oob_color_h': args_dict.get('oob_color_h'),
         'panels': panels,
         'marker_size': 10,
         'trackpath_linewidth': 1.5,
