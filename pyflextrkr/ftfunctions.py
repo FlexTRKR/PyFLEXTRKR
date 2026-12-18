@@ -734,10 +734,31 @@ class _LazyLabelPositions(dict):
     """
 
     def __init__(self, segments):
+        """
+        A lazy map of label -> pixel positions of a labeled array.
+
+        Args:
+            segments: numpy array of int
+                Labeled array (0 = background).
+        """
         super().__init__()
         self._segments = segments
 
     def __missing__(self, label):
+        """
+        The positions of a label that is asked for the first time (dict stores the result).
+
+        Args:
+            label: int
+                Label (0, the background, is never computed: KeyError).
+
+        Returns:
+            positions: tuple of numpy arrays
+                np.where(segments == label).
+
+        Raises:
+            KeyError: label 0.
+        """
         if label == 0:
             # Original never populated background at all (explicit `if
             # label != 0` guard) - preserve that as a KeyError, not a
@@ -979,6 +1000,81 @@ def circular_mean(values, domain_min, domain_max):
 
     # Ensure the mean value stays within the original domain
     return (mean_value - domain_min) % domain_range + domain_min
+
+def periodic_domain_size(domain_min, domain_max, n):
+    """
+    Period of a regular periodic axis: the number of cells times the cell size.
+
+    The first and the last cell centre are one cell less than a period apart (-179.95 and 179.95 for the 0.1 degree global grid: 359.9, the
+    period is 360).
+
+    Args:
+        domain_min, domain_max: float
+            Smallest and largest cell centre of the axis.
+        n: int
+            Number of cells of the axis.
+
+    Returns:
+        period: float
+            (domain_max - domain_min) * n / (n - 1); domain_max - domain_min for an axis of one cell.
+    """
+    size = float(domain_max) - float(domain_min)
+    return size * n / (n - 1) if n > 1 else size
+
+
+def anchor_to_reference(values, reference, period):
+    """
+    Move positions on a periodic axis by whole periods, so that each is within half a period of its reference position.
+
+    Every value is moved on its own: there is no accumulated offset, a gap in a series has no effect, and the convention of the axis
+    (0 to 360, -180 to 180, a small idealized domain) does not matter. A value that is already on the side of its reference is returned
+    bit for bit.
+
+    Args:
+        values: np.array
+            Positions (NaN: no position, stays NaN).
+        reference: np.array
+            Reference positions, broadcastable to values (NaN: the value is not moved).
+        period: float
+            Period of the axis (periodic_domain_size).
+
+    Returns:
+        anchored: np.array
+            Same shape and dtype as values.
+    """
+    values = np.asarray(values)
+    shift = np.round((np.asarray(reference, dtype=np.float64) - values.astype(np.float64)) / period)
+    shift = np.where(np.isfinite(shift), shift, 0.0)
+    return np.where(shift != 0, values.astype(np.float64) + shift * period, values).astype(values.dtype)
+
+
+def fill_reference_gaps(reference, offsets):
+    """
+    Fill the missing reference positions of each track with the last valid one before them (the first valid one at the start of the track).
+
+    Args:
+        reference: np.array, shape [entries]
+            Reference positions of all the tracks, one track after the other (NaN: missing).
+        offsets: np.array of int, shape [tracks + 1]
+            Entries of track i are offsets[i]:offsets[i + 1].
+
+    Returns:
+        filled: np.array of float64, shape [entries]
+            A track without any valid position keeps its NaN.
+    """
+    filled = np.array(reference, dtype=np.float64)
+    missing = np.flatnonzero(~np.isfinite(filled))
+    # Loop over the tracks that have a missing position
+    for itrack in np.unique(np.searchsorted(offsets, missing, side="right") - 1):
+        sl = slice(offsets[itrack], offsets[itrack + 1])
+        series = filled[sl]
+        valid = np.flatnonzero(np.isfinite(series))
+        if len(valid) == 0:
+            continue
+        # The last valid index at or before each time; before the first valid one: the first
+        last = valid[np.maximum(np.searchsorted(valid, np.arange(len(series)), side="right") - 1, 0)]
+        filled[sl] = series[last]
+    return filled
 
 #-----------------------------------------------------------------------
 def get_cloud_boundary(icloudlocationx, icloudlocationy, xdim, ydim):
