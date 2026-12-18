@@ -24,9 +24,13 @@ if __name__ == '__main__':
     config_file = sys.argv[1]
     config = load_config(config_file)
 
+    stats_format = config.get("stats_format", "dense")
+    if stats_format not in ("dense", "rows"):
+        sys.exit(f"stats_format must be 'dense' or 'rows', not '{stats_format}'")
+
     # Specify track statistics file basename and pixel-level output directory
     # for mapping track numbers to pixel files
-    finalstats_filebase = config['finalstats_filebase']  # MCS tracks defined by Tb-only
+    finalstats_filebase = config['finalstats_filebase']
 
     ################################################################################################
     # Parallel processing options
@@ -67,11 +71,26 @@ if __name__ == '__main__':
 
     # Step 5 - Link merge/split tracks to main tracks
     if config['run_mergesplit']:
-        finaltrackstats_filename = link_mergesplit_tracks(config)
+        if stats_format == "rows":
+            from pyflextrkr.link_mergesplit_tracks_rows import link_mergesplit_tracks_rows
+            finaltrackstats_filename = link_mergesplit_tracks_rows(config)
+        else:
+            finaltrackstats_filename = link_mergesplit_tracks(config)
 
     # Step 6 - Map tracking to pixel files
     if config['run_mapfeature']:
-        mapfeature_driver(config, trackstats_filebase=finalstats_filebase)
+        if stats_format == "rows":
+            from pyflextrkr.mapfeature_rows import mapfeature_driver_rows
+            mapfeature_driver_rows(config, trackstats_filebase=finalstats_filebase)
+        else:
+            mapfeature_driver(config, trackstats_filebase=finalstats_filebase)
+
+    # Step 7 - Optional: write dense netCDF from row tables (stats_format: rows, run_dense_netcdf: True)
+    if stats_format == "rows" and config.get("run_dense_netcdf", False):
+        from pyflextrkr.rowstats import write_dense_netcdf_of_run
+        # The linked statistics when the merge/split step is on, else (or if they are missing) the track statistics
+        preferred = [finalstats_filebase] if config['run_mergesplit'] else []
+        write_dense_netcdf_of_run(config, preferred + [config['trackstats_filebase']])
 
     # If Step 5 (link merge/split tracks) is not desired, it can be skipped (comment it out)
     # In that case, use the following for Step 6 (no need to provide trackstats_filebase argument)
