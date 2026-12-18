@@ -1,3 +1,4 @@
+import itertools
 import numpy as np
 import time
 import sys
@@ -6,7 +7,251 @@ import math
 from netCDF4 import Dataset
 import xarray as xr
 import logging
-from pyflextrkr.ft_utilities import subset_files_timerange, find_maxnclouds
+from pyflextrkr.ft_utilities import subset_files_timerange, find_maxnclouds, elapsed_seconds, get_calendar
+
+# gettracknumbers stops if more than this fraction of the track files is missing in the middle of the data
+# (each missing track file restarts the tracks there, see the chain check in gettracknumbers)
+MAX_CHAIN_BREAK_FRACTION = 0.05
+
+def _link_tables(refcloud_forward_index, newcloud_backward_index):
+    """
+    The links of one pair of cloudid files as lists.
+
+    Arguments:
+        refcloud_forward_index: (masked) numpy array [1, nreference, nlinks]
+            Row r (cloud r + 1 of the reference file) holds the numbers of the new clouds linked forward to it.
+        newcloud_backward_index: (masked) numpy array [1, nnew, nlinks]
+            Row q (cloud q + 1 of the new file) holds the numbers of the reference clouds linked backward to it.
+
+    Returns:
+        fwd_new_of_ref: dictionary {reference cloud number: list of the new clouds linked forward from it}
+        bwd_new_of_ref: dictionary {reference cloud number: list of the new clouds that list it in their backward links}
+        fwd_ref_of_new: dictionary {new cloud number: list of the reference clouds that list it in their forward links}
+            Masked (fill) elements are not links.
+    """
+    forward = np.ma.filled(refcloud_forward_index[0], 0)
+    backward = np.ma.filled(newcloud_backward_index[0], 0)
+    fwd_new_of_ref, bwd_new_of_ref, fwd_ref_of_new = {}, {}, {}
+    rows, cols = np.nonzero(forward > 0)
+    for row, new in zip(rows.tolist(), forward[rows, cols].tolist()):
+        fwd_new_of_ref.setdefault(row + 1, []).append(new)
+        fwd_ref_of_new.setdefault(new, []).append(row + 1)
+    rows, cols = np.nonzero(backward > 0)
+    for row, ref in zip(rows.tolist(), backward[rows, cols].tolist()):
+        bwd_new_of_ref.setdefault(ref, []).append(row + 1)
+    return fwd_new_of_ref, bwd_new_of_ref, fwd_ref_of_new
+
+
+def _link_group(seed, fwd_new_of_ref, bwd_new_of_ref, fwd_ref_of_new):
+    """
+    The group of clouds that are linked, directly or through other clouds, to a reference cloud.
+
+    The group grows until nothing is added: every new cloud that a member is linked to (forward from it, or backward from the new
+    cloud to it) belongs to the group, and every reference cloud that lists such a new cloud in its forward links is a member.
+
+    Arguments:
+        seed: int
+            Number of the reference cloud the group starts from.
+        fwd_new_of_ref, bwd_new_of_ref, fwd_ref_of_new: dictionaries
+            Output of _link_tables.
+
+    Returns:
+        reference_clouds: numpy array of int
+            Sorted numbers of the reference clouds of the group (includes the seed).
+        new_clouds: numpy array of int
+            Sorted numbers of the new clouds of the group (empty if the seed has no links).
+    """
+    members = {seed}
+    stack = [seed]
+    new_clouds = set()
+    while stack:
+        ref = stack.pop()
+        for new in itertools.chain(fwd_new_of_ref.get(ref, ()), bwd_new_of_ref.get(ref, ())):
+            if new not in new_clouds:
+                new_clouds.add(new)
+                for other in fwd_ref_of_new.get(new, ()):
+                    if other not in members:
+                        members.add(other)
+                        stack.append(other)
+    return np.array(sorted(members), dtype=int), np.array(sorted(new_clouds), dtype=int)
+
+
+def write_tracknumbers(tracknumbers_outfile, itrack, basetime, cloudidfiles, tracknumber, trackstatus,
+                       trackmergenumber, tracksplitnumber, trackreset, singletrack_filebase, startdate, enddate,
+                       timegap, n_chain_breaks=0, calendar="standard"):
+    """
+    Write the track numbers file (the output of gettracknumbers). Also used by stitch_tracks.stitch_tracknumbers.
+
+    Arguments:
+        tracknumbers_outfile: string
+            Output file name; an existing file is replaced.
+        itrack: int
+            Next unused track number (the "ntracks" variable).
+        basetime: numpy array [nfiles] of datetime64
+            Time of each file (column).
+        cloudidfiles: numpy array [nfiles, ncharacters] of "S1"
+            File name of each column.
+        tracknumber, trackstatus, trackmergenumber, tracksplitnumber, trackreset: numpy arrays [1, nfiles, nclouds]
+            Track number of each cloud, status code, number of the track a small cloud merges into / splits from, and
+            the flag of track starts (1) and ends (2).
+        singletrack_filebase, startdate, enddate: string
+            Written to the attributes.
+        timegap: float
+            Maximum time gap [hour], written to the attributes.
+        n_chain_breaks: int (default: 0)
+            Number of places where a track file was missing and the tracks were restarted, written to the attributes.
+        calendar: string (default: 'standard')
+            Calendar of the data (ft_utilities.get_calendar). Written to the attributes only when it is not 'standard', so that the
+            files of a run without the config key `calendar` are the same as before; the stitching reads it.
+
+    Returns:
+        None
+    """
+    logger = logging.getLogger(__name__)
+    nfiles = basetime.shape[0]
+    maxnclouds = tracknumber.shape[2]
+    strlength = cloudidfiles.shape[1]
+
+    logger.debug("Writing all track statistics file")
+    logger.debug((time.ctime()))
+
+    # Check if file already exists. If exists, delete
+    if os.path.isfile(tracknumbers_outfile):
+        os.remove(tracknumbers_outfile)
+
+    # Define output variables dictionary
+    var_dict = {
+        "ntracks": (["time"], np.array([itrack])),
+        "basetimes": (["nfiles"], basetime[:nfiles].astype("datetime64[ns]")),
+        "cloudid_files": (["nfiles", "ncharacters"], cloudidfiles[:nfiles,:]),
+        "track_numbers": (["time", "nfiles", "nclouds"], tracknumber[:,:nfiles,:]),
+        "track_status": (["time", "nfiles", "nclouds"], trackstatus[:,:nfiles,:].astype(int)),
+        "track_mergenumbers": (["time", "nfiles", "nclouds"], trackmergenumber[:,:nfiles,:]),
+        "track_splitnumbers": (["time", "nfiles", "nclouds"], tracksplitnumber[:,:nfiles,:]),
+        "track_reset": (["time", "nfiles", "nclouds"], trackreset[:,:nfiles,:]),
+        }
+    coord_dict = {
+        "time": (["time"], np.arange(0, 1)),
+        "nfiles": (["nfiles"], np.arange(nfiles)),
+        "nclouds": (["nclouds"], np.arange(0, maxnclouds)),
+        "ncharacters": (["ncharacters"], np.arange(0, strlength)),
+    }
+    gattr_dict = {
+        "Title": "Indicates the track each cloud is linked to. " + \
+                 "Flags indicate how the clouds transition(evolve) between files.",
+        # "Conventions": "CF-1.6",
+        "Insitution": "Pacific Northwest National Laboratory",
+        "Contact": "Zhe Feng: zhe.feng@pnnl.gov",
+        "Created": time.ctime(time.time()),
+        # "source": datasource,
+        # "description": datadescription,
+        "singletrack_filebase": singletrack_filebase,
+        "startdate": startdate,
+        "enddate": enddate,
+        "timegap": str(timegap) + "-hours",
+        "n_chain_breaks": int(n_chain_breaks),
+    }
+    # The calendar of the data, when it is not the standard one: the stitching of periods tests their time gaps with it
+    if calendar != "standard":
+        gattr_dict["calendar"] = calendar
+    # Define Xarray dataset
+    ds_out = xr.Dataset(var_dict, coords=coord_dict, attrs=gattr_dict,)
+
+    # Set variable attributes
+    ds_out.ntracks.attrs["long_name"] = "number of cloud tracks"
+    ds_out.ntracks.attrs["units"] = "unitless"
+
+    ds_out.basetimes.attrs["long_name"] = "epoch time (seconds since 01/01/1970 00:00) of cloudid_files"
+    ds_out.basetimes.attrs["standard_name"] = "time"
+
+    ds_out.cloudid_files.attrs["long_name"] = "filename of each cloudid file used during tracking"
+    ds_out.cloudid_files.attrs["units"] = "unitless"
+
+    ds_out.track_numbers.attrs["long_name"] = "cloud track number"
+    ds_out.track_numbers.attrs["usage"] = "size: 1 by time by number of clouds. " + \
+    "Each column represents a cloudid file (time dimension). " + \
+    "Each row represents a cloud in that file (ex. row 0=cloud 1, row 1000=cloud 1001) through time. " + \
+    "The values indicate the track that cloud is in. This follows the largest cloud in mergers and splits."
+
+    ds_out.track_numbers.attrs["units"] = "unitless"
+    ds_out.track_numbers.attrs["valid_min"] = 1
+    ds_out.track_numbers.attrs["valid_max"] = itrack - 1
+
+    ds_out.track_status.attrs[
+        "long_name"
+    ] = "Flag indicating evolution / behavior for each cloud in a track"
+    ds_out.track_status.attrs["units"] = "unitless"
+    ds_out.track_status.attrs["valid_min"] = 0
+    ds_out.track_status.attrs["valid_max"] = 65
+
+    ds_out.track_mergenumbers.attrs[
+        "long_name"
+    ] = "Number of the track that this small cloud merges into"
+    ds_out.track_mergenumbers.attrs[
+        "usage"
+    ] = "size: 1 by time by number of clouds. Each column represents a cloudid file (time dimension). " + \
+        "Each row represets a cloud in that file through time. " + \
+        "Values give the track number associated with the small clouds in mergers."
+
+    ds_out.track_mergenumbers.attrs["units"] = "unitless"
+    ds_out.track_mergenumbers.attrs["valid_min"] = 1
+    ds_out.track_mergenumbers.attrs["valid_max"] = itrack - 1
+
+    ds_out.track_splitnumbers.attrs[
+        "long_name"
+    ] = "Number of the track that this small cloud splits from"
+    ds_out.track_splitnumbers.attrs[
+        "usage"
+    ] = "size: 1 by time by number of clouds. Each column represents a cloudid file (time). " + \
+        "Each row represets a cloud in that file through time. " + \
+        "Values give the track number associated with the small clouds in the split"
+    ds_out.track_splitnumbers.attrs["units"] = "unitless"
+    ds_out.track_splitnumbers.attrs["valid_min"] = 1
+    ds_out.track_splitnumbers.attrs["valid_max"] = itrack - 1
+
+    ds_out.track_reset.attrs[
+        "long_name"
+    ] = "flag of track starts and abrupt track stops"
+    ds_out.track_reset.attrs[
+        "usage"
+    ] = "Each row represents a cloudid file. Each column represents a cloud in that file. " + \
+        "Numbers indicate if the track started or adruptly ended during this file."
+    ds_out.track_reset.attrs[
+        "values"
+    ] = "0=Track starts and ends within a period of continuous data. " + \
+        "1=Track starts as the first file in the data set or after a data gap. " + \
+        "2=Track ends because data ends or gap in data."
+    ds_out.track_reset.attrs["units"] = "unitless"
+    ds_out.track_reset.attrs["valid_min"] = 0
+    ds_out.track_reset.attrs["valid_max"] = 2
+
+    # Write netcdf file
+    # Touch output file so HDF5 1.14.x H5Fis_accessible() probe does not
+    # fail with ENOENT and emit spurious diagnostics to stderr
+    open(tracknumbers_outfile, 'ab').close()
+    ds_out.to_netcdf(
+        path=tracknumbers_outfile,
+        mode="w",
+        format="NETCDF4_CLASSIC",
+        # unlimited_dims="ntracks",
+        encoding={
+            "ntracks": {"dtype": "int", "zlib": True},
+            "basetimes": {
+                "dtype": "int64",
+                "zlib": True,
+                "units": "seconds since 1970-01-01",
+            },
+            "cloudid_files": {
+                "zlib": True,
+            },
+            "track_numbers": {"dtype": "int", "zlib": True, "_FillValue": -9999},
+            "track_status": {"dtype": "int", "zlib": True, "_FillValue": -9999},
+            "track_mergenumbers": {"dtype": "int", "zlib": True, "_FillValue": -9999},
+            "track_splitnumbers": {"dtype": "int", "zlib": True, "_FillValue": -9999},
+            "track_reset": {"dtype": "int", "zlib": True, "_FillValue": -9999},
+        },
+    )
+
 
 def gettracknumbers(config):
     """
@@ -29,6 +274,8 @@ def gettracknumbers(config):
     startdate = config["startdate"]
     enddate = config["enddate"]
     timegap = config["timegap"]
+    # Calendar of the data ('noleap': no 29 February, so a file after 28 February 23:00 of a leap year is 1 h later, not 25 h)
+    calendar = get_calendar(config)
     maxnclouds = config["maxnclouds"]
     featuresize_varname = config.get("featuresize_varname", "npix_feature")
     start_basetime = config["start_basetime"]
@@ -71,7 +318,9 @@ def gettracknumbers(config):
 
     fillval_f = np.nan
     missingfrac = 0.3
-    nfiles_m = int(nfiles*(1.+missingfrac))
+    # Room for the columns of all files, the extra columns of gaps, and the first file (+ 2 also covers a period of 1-3 track files,
+    # which needs nfiles + 1 columns); the output is cut to the columns used
+    nfiles_m = int(nfiles*(1.+missingfrac)) + 2
     tracknumber = np.full((1, nfiles_m, maxnclouds), fillval, dtype=int)
     referencetrackstatus = np.full((nfiles_m, maxnclouds), fillval_f, dtype=float)
     newtrackstatus = np.full((nfiles_m, maxnclouds), fillval_f, dtype=float)
@@ -125,6 +374,12 @@ def gettracknumbers(config):
     logger.debug(f"Number of files: {str(nfiles)}")
     logger.debug((time.ctime()))
     ifill = 0
+    # Chain check: the reference file of each track file must be the new file of the previous track file
+    prev_new_basename = None
+    n_chain_breaks = 0
+    # Timers for the log: time reading the track and cloudid files vs the link search and bookkeeping
+    t_io = 0.0
+    t_loop0 = time.perf_counter()
 
     for ifile in range(0, nfiles):
         logger.info(os.path.basename(files[ifile]))
@@ -134,6 +389,7 @@ def gettracknumbers(config):
         # logger.debug('Load track data')
         # logger.debug((time.ctime()))
         # singletracking_data = Dataset(tracking_outpath + files[ifile], "r")
+        t_io0 = time.perf_counter()
         singletracking_data = Dataset(files[ifile], "r")
         # Number of clouds in reference file
         nclouds_reference = int(np.nanmax(singletracking_data["nclouds_ref"][:]) + 1)
@@ -174,6 +430,7 @@ def gettracknumbers(config):
         newcloudid_data = Dataset(new_file, "r")
         npix_new = newcloudid_data[featuresize_varname][:]
         newcloudid_data.close()
+        t_io += time.perf_counter() - t_io0
 
         # Remove possible extra time dimension to make sure npix is a 1D array
         # npix_reference = npix_reference.squeeze()
@@ -193,10 +450,24 @@ def gettracknumbers(config):
         # Check if files immediately follow each other. Missing files can exist.
         # If missing files exist need to increment track numbers
         if ifile > 0:
-            time_diff = np.array([time_new - time_prev]).astype(float)
+            time_diff = np.atleast_1d(elapsed_seconds(time_new, time_prev, calendar))
+            time_gap_found = time_diff > (timegap * 3600)
+            # The reference file of this track file must be the new file of the previous one. If a track file is missing
+            # in between and the two new times are closer than timegap, the test on the time difference does not see it, and
+            # the track numbers of the previous file would be carried to the clouds of another file. Handle it as a gap.
+            chain_broken = os.path.basename(ref_file) != prev_new_basename
+            if chain_broken and not time_gap_found:
+                n_chain_breaks += 1
+                logger.warning(f"Track chain broken: the reference file {os.path.basename(ref_file)} is not the new file of the "
+                               f"previous track file ({prev_new_basename}), a track file is missing. Tracks restart here.")
+                # Stop here, not after the loop: every break adds a column and the arrays have room for 30 % more columns
+                if n_chain_breaks > MAX_CHAIN_BREAK_FRACTION * nfiles:
+                    logger.critical(f"More than {MAX_CHAIN_BREAK_FRACTION:.0%} of the {nfiles} track files are missing in the "
+                                    f"middle of the data. Run tracksingle again. Tracking will now exit.")
+                    sys.exit("Code exits in gettracks.py")
             # Convert timegap from [hour] to [second]
             # if time_diff > (timegap * 3.6 * 10 ** 12):
-            if time_diff > (timegap * 3600):
+            if time_gap_found or chain_broken:
                 logger.info(f"Track terminates on: {ref_date}")
                 logger.info(f"Time difference: {time_diff}")
                 logger.info(f"Maximum timegap allowed: {timegap * 3600}")
@@ -224,12 +495,16 @@ def gettracknumbers(config):
         time_prev = time_new
         cloudidfiles[ifill + 1, :] = list(os.path.basename(new_file))
         basetime[ifill + 1] = basetime_new.item()
+        prev_new_basename = os.path.basename(new_file)
 
         ########################################################################################
         # Compare forward and backward single track matirces to link new and reference clouds
         # Intiailize matrix for this time period
         # logger.debug('Generating tracks')
         # logger.debug((time.ctime()))
+        # The links of this pair of files as lists (one pass over the link arrays; the groups of linked clouds are then
+        # found without scanning the whole arrays for every cloud)
+        fwd_new_of_ref, bwd_new_of_ref, fwd_ref_of_new = _link_tables(refcloud_forward_index, newcloud_backward_index)
         trackfound = np.ones(nclouds_reference + 1, dtype=int) * -9999
 
         # Loop over all reference clouds
@@ -243,101 +518,12 @@ def gettracknumbers(config):
             # logger.debug((time.ctime()))
             if trackfound[ncr - 1] < 1:
 
-                # Find all clouds (both forward and backward) associated with this reference cloud
-                nreferenceclouds = 0
-                ntemp_referenceclouds = 1  # Start by forcing to see if track exists
-                temp_referenceclouds = [ncr]
-
-                trackpresent = 0
-                # logger.debug('Finding all associated clouds')
-                # logger.debug((time.ctime()))
-                while ntemp_referenceclouds > nreferenceclouds:
-                    associated_referenceclouds = np.copy(temp_referenceclouds).astype(
-                        int
-                    )
-                    nreferenceclouds = ntemp_referenceclouds
-
-                    for nr in range(0, nreferenceclouds):
-                        # logger.debug(('Processing cloud #: ' + str(nr)))
-                        # logger.debug((time.ctime()))
-                        tempncr = associated_referenceclouds[nr]
-
-                        # Find indices of forward linked clouds.
-                        # Need to subtract one since looping based on core number and
-                        # since python starts with indices at zero.
-                        # Row of that core is one less than its number.
-                        newforwardindex = np.array(
-                            np.where(refcloud_forward_index[0, tempncr - 1, :] > 0)
-                        )
-                        nnewforward = np.shape(newforwardindex)[1]
-                        if nnewforward > 0:
-                            core_newforward = refcloud_forward_index[
-                                0, tempncr - 1, newforwardindex[0, :]
-                            ]
-
-                        # Find indices of backwards linked clouds
-                        newbackwardindex = np.array(
-                            np.where(newcloud_backward_index[0, :, :] == tempncr)
-                        )
-                        nnewbackward = np.shape(newbackwardindex)[1]
-                        if nnewbackward > 0:
-                            # Need to add one since want the core index, which starts at one.
-                            # But this is using that row number, which starts at zero.
-                            core_newbackward = (newbackwardindex[0, :] + 1)
-
-                        # Put all the indices associated with new clouds linked to the reference cloud in one vector
-                        if nnewforward > 0:
-                            if trackpresent == 0:
-                                associated_newclouds = core_newforward[:].astype(int)
-                                trackpresent = trackpresent + 1
-                            else:
-                                associated_newclouds = np.append(
-                                    associated_newclouds, core_newforward.astype(int)
-                                )
-
-                        if nnewbackward > 0:
-                            if trackpresent == 0:
-                                associated_newclouds = core_newbackward[:]
-                                trackpresent = trackpresent + 1
-                            else:
-                                associated_newclouds = np.append(
-                                    associated_newclouds, core_newbackward.astype(int)
-                                )
-
-                        if nnewbackward == 0 and nnewforward == 0:
-                            associated_newclouds = []
-
-                        # If the reference cloud is linked to a new cloud
-                        if trackpresent > 0:
-                            # Sort and find the unique new clouds associated with the reference cloud
-                            if len(associated_newclouds) > 1:
-                                associated_newclouds = np.unique(
-                                    np.sort(associated_newclouds)
-                                )
-                            nnewclouds = len(associated_newclouds)
-
-                            # Find reference clouds associated with each new cloud.
-                            # Look to see if these new clouds are linked to other cells in the reference file as well.
-                            for nnew in range(0, nnewclouds):
-                                # Find associated reference clouds
-                                referencecloudindex = np.array(
-                                    np.where(
-                                        refcloud_forward_index[0, :, :]
-                                        == associated_newclouds[nnew]
-                                    )
-                                )
-                                nassociatedreference = np.shape(referencecloudindex)[1]
-                                if nassociatedreference > 0:
-                                    temp_referenceclouds = np.append(
-                                        temp_referenceclouds, referencecloudindex[0] + 1
-                                    )
-                                    temp_referenceclouds = np.unique(
-                                        np.sort(temp_referenceclouds)
-                                    )
-
-                            ntemp_referenceclouds = len(temp_referenceclouds)
-                        else:
-                            nnewclouds = 0
+                # Find all clouds (both forward and backward) associated with this reference cloud:
+                # the group of reference and new clouds that are linked to each other (_link_group)
+                associated_referenceclouds, associated_newclouds = _link_group(
+                    int(ncr), fwd_new_of_ref, bwd_new_of_ref, fwd_ref_of_new)
+                nreferenceclouds = len(associated_referenceclouds)
+                nnewclouds = len(associated_newclouds)
 
                 #################################################################
                 # Now get the track status
@@ -561,6 +747,11 @@ def gettracknumbers(config):
     trackstatus[np.isnan(trackstatus)] = -9999
 
     logger.debug("Tracking Done")
+    t_loop = time.perf_counter() - t_loop0
+    logger.info(f"gettracks timing: {t_loop:.1f} s over the file loop, of which reading the track and cloudid files "
+                f"{t_io:.1f} s and link search + bookkeeping {t_loop - t_io:.1f} s")
+    if n_chain_breaks > 0:
+        logger.warning(f"gettracks: {n_chain_breaks} track file(s) missing in the middle of the data, tracks restarted there")
 
     nfiles = ifill + 1
 
@@ -616,141 +807,11 @@ def gettracknumbers(config):
 
     #######################################################################
     # Save file
-    logger.debug("Writing all track statistics file")
-    logger.debug((time.ctime()))
-
-    # Check if file already exists. If exists, delete
-    if os.path.isfile(tracknumbers_outfile):
-        os.remove(tracknumbers_outfile)
-
-    # Define output variables dictionary
-    var_dict = {
-        "ntracks": (["time"], np.array([itrack])),
-        "basetimes": (["nfiles"], basetime[:nfiles].astype("datetime64[ns]")),
-        "cloudid_files": (["nfiles", "ncharacters"], cloudidfiles[:nfiles,:]),
-        "track_numbers": (["time", "nfiles", "nclouds"], tracknumber[:,:nfiles,:]),
-        "track_status": (["time", "nfiles", "nclouds"], trackstatus[:,:nfiles,:].astype(int)),
-        "track_mergenumbers": (["time", "nfiles", "nclouds"], trackmergenumber[:,:nfiles,:]),
-        "track_splitnumbers": (["time", "nfiles", "nclouds"], tracksplitnumber[:,:nfiles,:]),
-        "track_reset": (["time", "nfiles", "nclouds"], trackreset[:,:nfiles,:]),
-        }
-    coord_dict = {
-        "time": (["time"], np.arange(0, 1)),
-        "nfiles": (["nfiles"], np.arange(nfiles)),
-        "nclouds": (["nclouds"], np.arange(0, maxnclouds)),
-        "ncharacters": (["ncharacters"], np.arange(0, strlength)),
-    }
-    gattr_dict = {
-        "Title": "Indicates the track each cloud is linked to. " + \
-                 "Flags indicate how the clouds transition(evolve) between files.",
-        # "Conventions": "CF-1.6",
-        "Insitution": "Pacific Northwest National Laboratory",
-        "Contact": "Zhe Feng: zhe.feng@pnnl.gov",
-        "Created": time.ctime(time.time()),
-        # "source": datasource,
-        # "description": datadescription,
-        "singletrack_filebase": singletrack_filebase,
-        "startdate": startdate,
-        "enddate": enddate,
-        "timegap": str(timegap) + "-hours",
-    }
-    # Define Xarray dataset
-    ds_out = xr.Dataset(var_dict, coords=coord_dict, attrs=gattr_dict,)
-
-    # Set variable attributes
-    ds_out.ntracks.attrs["long_name"] = "number of cloud tracks"
-    ds_out.ntracks.attrs["units"] = "unitless"
-
-    ds_out.basetimes.attrs["long_name"] = "epoch time (seconds since 01/01/1970 00:00) of cloudid_files"
-    ds_out.basetimes.attrs["standard_name"] = "time"
-
-    ds_out.cloudid_files.attrs["long_name"] = "filename of each cloudid file used during tracking"
-    ds_out.cloudid_files.attrs["units"] = "unitless"
-
-    ds_out.track_numbers.attrs["long_name"] = "cloud track number"
-    ds_out.track_numbers.attrs["usage"] = "size: 1 by time by number of clouds. " + \
-    "Each column represents a cloudid file (time dimension). " + \
-    "Each row represents a cloud in that file (ex. row 0=cloud 1, row 1000=cloud 1001) through time. " + \
-    "The values indicate the track that cloud is in. This follows the largest cloud in mergers and splits."
-
-    ds_out.track_numbers.attrs["units"] = "unitless"
-    ds_out.track_numbers.attrs["valid_min"] = 1
-    ds_out.track_numbers.attrs["valid_max"] = itrack - 1
-
-    ds_out.track_status.attrs[
-        "long_name"
-    ] = "Flag indicating evolution / behavior for each cloud in a track"
-    ds_out.track_status.attrs["units"] = "unitless"
-    ds_out.track_status.attrs["valid_min"] = 0
-    ds_out.track_status.attrs["valid_max"] = 65
-
-    ds_out.track_mergenumbers.attrs[
-        "long_name"
-    ] = "Number of the track that this small cloud merges into"
-    ds_out.track_mergenumbers.attrs[
-        "usage"
-    ] = "size: 1 by time by number of clouds. Each column represents a cloudid file (time dimension). " + \
-        "Each row represets a cloud in that file through time. " + \
-        "Values give the track number associated with the small clouds in mergers."
-
-    ds_out.track_mergenumbers.attrs["units"] = "unitless"
-    ds_out.track_mergenumbers.attrs["valid_min"] = 1
-    ds_out.track_mergenumbers.attrs["valid_max"] = itrack - 1
-
-    ds_out.track_splitnumbers.attrs[
-        "long_name"
-    ] = "Number of the track that this small cloud splits from"
-    ds_out.track_splitnumbers.attrs[
-        "usage"
-    ] = "size: 1 by time by number of clouds. Each column represents a cloudid file (time). " + \
-        "Each row represets a cloud in that file through time. " + \
-        "Values give the track number associated with the small clouds in the split"
-    ds_out.track_splitnumbers.attrs["units"] = "unitless"
-    ds_out.track_splitnumbers.attrs["valid_min"] = 1
-    ds_out.track_splitnumbers.attrs["valid_max"] = itrack - 1
-
-    ds_out.track_reset.attrs[
-        "long_name"
-    ] = "flag of track starts and abrupt track stops"
-    ds_out.track_reset.attrs[
-        "usage"
-    ] = "Each row represents a cloudid file. Each column represents a cloud in that file. " + \
-        "Numbers indicate if the track started or adruptly ended during this file."
-    ds_out.track_reset.attrs[
-        "values"
-    ] = "0=Track starts and ends within a period of continuous data. " + \
-        "1=Track starts as the first file in the data set or after a data gap. " + \
-        "2=Track ends because data ends or gap in data."
-    ds_out.track_reset.attrs["units"] = "unitless"
-    ds_out.track_reset.attrs["valid_min"] = 0
-    ds_out.track_reset.attrs["valid_max"] = 2
-
-    # Write netcdf file
-    # Touch output file so HDF5 1.14.x H5Fis_accessible() probe does not
-    # fail with ENOENT and emit spurious diagnostics to stderr
-    open(tracknumbers_outfile, 'ab').close()
-    ds_out.to_netcdf(
-        path=tracknumbers_outfile,
-        mode="w",
-        format="NETCDF4_CLASSIC",
-        # unlimited_dims="ntracks",
-        encoding={
-            "ntracks": {"dtype": "int", "zlib": True},
-            "basetimes": {
-                "dtype": "int64",
-                "zlib": True,
-                "units": "seconds since 1970-01-01",
-            },
-            "cloudid_files": {
-                "zlib": True,
-            },
-            "track_numbers": {"dtype": "int", "zlib": True, "_FillValue": -9999},
-            "track_status": {"dtype": "int", "zlib": True, "_FillValue": -9999},
-            "track_mergenumbers": {"dtype": "int", "zlib": True, "_FillValue": -9999},
-            "track_splitnumbers": {"dtype": "int", "zlib": True, "_FillValue": -9999},
-            "track_reset": {"dtype": "int", "zlib": True, "_FillValue": -9999},
-        },
-    )
+    t_write0 = time.perf_counter()
+    write_tracknumbers(tracknumbers_outfile, itrack, basetime[:nfiles], cloudidfiles[:nfiles, :], tracknumber[:, :nfiles, :],
+                       trackstatus[:, :nfiles, :], trackmergenumber[:, :nfiles, :], tracksplitnumber[:, :nfiles, :],
+                       trackreset[:, :nfiles, :], singletrack_filebase, startdate, enddate, timegap, n_chain_breaks, calendar)
+    logger.info(f"gettracks timing: writing the track numbers file took {time.perf_counter() - t_write0:.1f} s")
     logger.info(tracknumbers_outfile)
     logger.info('Get track numbers done.')
     return tracknumbers_outfile

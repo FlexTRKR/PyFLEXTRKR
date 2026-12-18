@@ -2,15 +2,14 @@ from __future__ import division, print_function
 import sys
 import os
 import time
+import shutil
 import logging
 import numpy as np
 from netCDF4 import Dataset
 import xarray as xr
 from scipy.signal import fftconvolve
-from scipy.interpolate import interp1d
 import dask
-from dask.distributed import wait
-from pyflextrkr.ft_utilities import subset_files_timerange, get_pixel_area
+from pyflextrkr.ft_utilities import subset_files_timerange, load_grid_latlon, compute_grid_step_vectors
 
 def movement_speed(
         config,
@@ -56,6 +55,7 @@ def movement_speed(
     area_method = config.get("area_method", "fixed")
     lag = config["lag_for_speed"]
     max_speed_thresh = config["max_speed_thresh"]
+    get_speed_max_nan_pair_fraction(config)         # a value outside 0-1 stops the step now, not after the pairs were computed
 
     logger = logging.getLogger(__name__)
     logger.info('Calculating movement speed using pixel-level tracked feature')
@@ -99,29 +99,31 @@ def movement_speed(
     ntimes = ds_stats.sizes[times_dimname]
     tracks_coord = ds_stats.coords[tracks_dimname].data
     times_coord = ds_stats.coords[times_dimname].data
-    stats_basetime = ds_stats.variables['base_time'].values
+    # Only the first time of each track is needed (aligns the movement values to the track times)
+    stats_start_basetime = ds_stats.variables['base_time'][:, 0].values
     ds_stats.close()
 
-    # Make file pairs
+    # Make file pairs: the files `lag` steps apart, nfiles - lag pairs (nfiles - 1 for lag 1)
     filepairs = list(zip(filelist[0:-lag], filelist[lag::]))
 
 
     results = []
     # Serial
     if run_parallel == 0:
-        for ifile in range(0, nfiles-1):
+        for ifile in range(len(filepairs)):
             result = movement_of_feature_fft(
                 filepairs[ifile], ntracks,
-                config,
+                config, sparse=True,
             )
             results.append(result)
         final_result = results
     # Parallel
     elif run_parallel >= 1:
-        for ifile in range(0, nfiles-1):
+        from dask.distributed import wait       # only the parallel mode needs the `distributed` package (the CI environment has none)
+        for ifile in range(len(filepairs)):
             result = dask.delayed(movement_of_feature_fft)(
                 filepairs[ifile], ntracks,
-                config,
+                config, sparse=True,
             )
             results.append(result)
         final_result = dask.compute(*results)
@@ -129,61 +131,47 @@ def movement_speed(
     else:
         sys.exit('Valid parallelization flag not provided')
 
-    move_y, move_x, time_lag, base_time, feat_pixel_length = zip(*final_result)
-    move_y = np.array(move_y)
-    move_x = np.array(move_x)
-    # Per-feature pixel length [km], shape: (nfiles-1, ntracks)
-    feat_pixel_length = np.array(feat_pixel_length)
-    base_time = np.asarray(base_time, dtype=float)
+    # Feature pairs without a measurable movement (NaN lag): counted, recorded in the output, the step stops above the limit
+    n_pairs_measured, n_pairs_nan = count_unmeasurable_pairs(final_result, config)
 
-    # Compute movement speed, direction
-    (r_mag, r_dir, r_speed) = offset_to_speed(move_x, move_y, time_lag)
-
-    # Use per-feature pixel length for distance/speed conversion
-    pixel_length = feat_pixel_length
-    # Movement magnitude [km]
-    movement_mag = r_mag * pixel_length / lag
-    movement_x = move_x * pixel_length / lag
-    movement_y = move_y * pixel_length / lag
-    # Movement speed [m/s]
-    movement_speed = r_speed * pixel_length * 1000.
-    # Movement direction
-    # '0 deg = North' now implemented in "offset_to_speed"
-    movement_dir = r_dir
+    # Movement of the measured tracks of every file pair -> [tracks, times] arrays aligned to the track times.
+    # (Only the few hundred tracks that are measured in a pair are kept, never an array over all pairs and tracks.)
+    tracks_movement = align_movement_to_tracks(final_result, stats_start_basetime, ntimes, lag)
 
     # Put the movement variables in an Xarray Dataset
     # consistent with track statistics
-    ds_vars = define_movement_dataset(base_time, lag, movement_dir, movement_mag, movement_speed, movement_x,
-                                      movement_y, ntimes, ntracks, stats_basetime, times_coord, times_dimname,
-                                      tracks_coord, tracks_dimname)
+    ds_vars = define_movement_dataset(tracks_movement, lag, times_coord, times_dimname, tracks_coord, tracks_dimname)
+    ds_vars.attrs.update(movement_global_attrs(config))
 
     # Run filter to interpolate over high movement speeds
     ds_vars_filt = filter_interp_speed(ds_vars, config)
 
-    # Merge Datasets
-    dsout = xr.merge([ds_stats, ds_vars_filt], compat="override", combine_attrs="no_conflicts")
-
-    # Update global attributes
-    dsout.attrs["Created_on"] = time.ctime(time.time())
-    dsout.attrs["max_speed_thresh"] = max_speed_thresh
-
     ###########################################################################
-    # Write statistics to netcdf file
+    # Write statistics to netcdf file: a copy of the input statistics file with the movement variables added.
+    # (Merging the movement variables with the opened input and writing the result would read every variable of the
+    # input into memory: 180 GB for a month of 240,000 tracks.)
+    if statistics_file == statistics_outfile:
+        logger.critical(f"The input and output statistics files are the same ({statistics_file}). Tracking will now exit.")
+        sys.exit()
 
     # Delete file if it already exists
     if os.path.isfile(statistics_outfile):
         os.remove(statistics_outfile)
+    shutil.copyfile(statistics_file, statistics_outfile)
 
-    # Set encoding/compression for all variables
+    # Update global attributes
+    ds_vars_filt.attrs["Created_on"] = time.ctime(time.time())
+    ds_vars_filt.attrs["max_speed_thresh"] = max_speed_thresh
+    ds_vars_filt.attrs["speed_pairs_measured"] = n_pairs_measured
+    ds_vars_filt.attrs["speed_pairs_without_movement"] = n_pairs_nan
+
+    # Set encoding/compression for the new variables
     comp = dict(zlib=True)
-    encoding = {var: comp for var in dsout.data_vars}
+    encoding = {var: comp for var in ds_vars_filt.data_vars}
 
-    # Write to netcdf file
-    # Touch output file so HDF5 1.14.x H5Fis_accessible() probe does not
-    # fail with ENOENT and emit spurious diagnostics to stderr
-    open(statistics_outfile, 'ab').close()
-    dsout.to_netcdf(path=statistics_outfile, mode="w",
-                    format="NETCDF4", unlimited_dims=tracks_dimname, encoding=encoding)
+    # Append to the copy (the dimensions and their coordinates are in the file already)
+    ds_vars_filt.drop_vars([tracks_dimname, times_dimname]).to_netcdf(
+        path=statistics_outfile, mode="a", format="NETCDF4", encoding=encoding)
     logger.info(f"{statistics_outfile}")
 
     return statistics_outfile
@@ -195,9 +183,16 @@ def movement_of_feature_fft(
         ntracks,
         config,
         optimize_sub_array=True,
+        sparse=False,
 ):
     """
     Calculate movement of tracked features.
+
+    Only the tracks that have at least min_size_thresh_for_speed pixels in both files are measured (a few hundred
+    of the tracks of a month); the other tracks have NaN. A measured track without a defined correlation peak has NaN as well, it is
+    logged, and count_unmeasurable_pairs counts it (with sparse=True such a track is in track_index and has a NaN lag). That is the case when
+    its bounding box is empty (it occupies a single row or column of the grid in both files) and when the largest values of the correlation
+    map are tied (no pixel above the 99.5 % quantile).
 
     Args:
         filepairs: tuple
@@ -208,8 +203,12 @@ def movement_of_feature_fft(
             Dictionary containing config parameters.
         optimize_sub_array: boolean
             Flag to subset each tracked feature from the full image.
+        sparse: boolean
+            False (default): return arrays over all ntracks tracks. True: return only the measured tracks.
 
     Returns:
+        sparse=False: (y_lag, x_lag, time_lag, base_time, pixel_length_per_feature)
+        sparse=True: (track_index, y_lag, x_lag, time_lag, base_time, pixel_length) for the measured tracks
         y_lag: np.array
             Movement magnitude in y-direction.
         x_lag: np.array
@@ -218,6 +217,11 @@ def movement_of_feature_fft(
             Time difference between two pixel files.
         base_time: float
             Base time for the first pixel file.
+        pixel_length: np.array
+            Conversion from pixels to km of every track.
+            area_method 'fixed': pixel_radius [km], one value per track.
+            area_method 'latlon': the mean grid step vectors of the feature [km per grid step], shape [tracks, 4] with the columns
+            x_east, x_north, y_east, y_north (see get_feature_grid_step).
     """
 
     tracknumber = config["track_number_for_speed"]
@@ -230,11 +234,11 @@ def movement_of_feature_fft(
     max_feature_frac_x = 0.95   # Max fraction of domain size for a feature in x-direction
     max_feature_frac_y = 0.95   # Max fraction of domain size for a feature in y-direction
 
-    # Load pixel area for per-feature pixel length computation
+    # Load the latitude/longitude of the grid to convert the movement of each feature from pixels to km
     if area_method == "latlon":
-        pixel_area = get_pixel_area(config)
+        lat2d, lon2d = load_grid_latlon(config["grid_area_file"])
     else:
-        pixel_area = None
+        lat2d, lon2d = None, None
 
     logger = logging.getLogger(__name__)
     logger.debug("Starting Storm File: %s" % filepairs[0])
@@ -242,11 +246,11 @@ def movement_of_feature_fft(
 
     dset1 = Dataset(filepairs[0], 'r')
     dset2 = Dataset(filepairs[1], 'r')
-    y_lag = np.zeros(ntracks)
-    x_lag = np.zeros(ntracks)
-    # Per-feature mean pixel length [km]
-    if pixel_area is not None:
-        pixel_length_per_feature = np.full(ntracks, np.nan)
+    y_lag = np.full(ntracks, np.nan)
+    x_lag = np.full(ntracks, np.nan)
+    # Per-feature conversion from pixels to km
+    if lat2d is not None:
+        pixel_length_per_feature = np.full((ntracks, 4), np.nan)
     else:
         pixel_length_per_feature = np.full(ntracks, pixel_radius)
 
@@ -260,117 +264,166 @@ def movement_of_feature_fft(
     field_2 = dset2.variables[track_field][:].squeeze()
     # Get dimensions of data
     ydim, xdim = np.shape(field_1)
+    if lat2d is not None and lat2d.shape != (ydim, xdim):
+        raise ValueError(f"The grid of {config['grid_area_file']} {lat2d.shape} is not the one of the pixel files {(ydim, xdim)}")
 
-    # Loop over each track number
-    for track_number in np.arange(0, ntracks):
+    # Loop over the tracks that are big enough in both files
+    measured = np.where(min_cloud_size >= min_size_thresh)[0]
+    for track_number in measured:
         # In pixel mask files, track number need to +1
         # track indices start from 0, pixel mask track numbers start from 1
         track_number_pix = track_number + 1
-        # Check min cloud size against threshold
-        if min_cloud_size[track_number] < min_size_thresh:
-            y_lag[track_number] = np.nan
-            x_lag[track_number] = np.nan
-        else:
-            if optimize_sub_array:
-                # Subset array to only contain the current track mask area
-                # Calculate size of bounding box
-                ymin, ymax, xmin, xmax = get_bounding_box_for_fft(tracknumber_1, tracknumber_2, track_number_pix)
-                masked_field_1 = field_1[ymin:ymax, xmin:xmax].copy()
-                masked_field_2 = field_2[ymin:ymax, xmin:xmax].copy()
+        if optimize_sub_array:
+            # Subset array to only contain the current track mask area
+            # Calculate size of bounding box
+            ymin, ymax, xmin, xmax = get_bounding_box_for_fft(tracknumber_1, tracknumber_2, track_number_pix)
+            masked_field_1 = field_1[ymin:ymax, xmin:xmax].copy()
+            masked_field_2 = field_2[ymin:ymax, xmin:xmax].copy()
 
-                # Replace data outside of the current track mask area or NaN with 0
-                masked_field_1[tracknumber_1[ymin:ymax, xmin:xmax] != track_number_pix] = 0
-                masked_field_1[np.isnan(masked_field_1)] = 0
+            # Replace data outside of the current track mask area or NaN with 0
+            masked_field_1[tracknumber_1[ymin:ymax, xmin:xmax] != track_number_pix] = 0
+            masked_field_1[np.isnan(masked_field_1)] = 0
 
-                masked_field_2[tracknumber_2[ymin:ymax, xmin:xmax] != track_number_pix] = 0
-                masked_field_2[np.isnan(masked_field_2)] = 0
+            masked_field_2[tracknumber_2[ymin:ymax, xmin:xmax] != track_number_pix] = 0
+            masked_field_2[np.isnan(masked_field_2)] = 0
 
-                # Check feature boundary span
-                # If boundary span > X fraction of domain, and periodic boundary condition is set,
-                # roll the data such that the feature does not span across the domain boundary
-                if (((xmax - xmin) >= xdim * max_feature_frac_x) or \
-                    ((ymax - ymin) >= ydim * max_feature_frac_y)) and \
-                    (pbc_direction != 'none'):
-                    # Combine non-zero pixels from both time steps to detect
-                    # which boundaries the feature crosses.
-                    masked_fields = (np.abs(masked_field_1) > 0) | (np.abs(masked_field_2) > 0)
-                    # Sub-array dimensions; indices are 0-based within the sub-box.
-                    sub_ydim, sub_xdim = masked_fields.shape
-                    occ_y, occ_x = np.where(masked_fields)
-                    # Gap-based boundary detection:
-                    # The largest gap in sorted occupied indices > 50% of the
-                    # sub-array span indicates the feature wraps across that edge.
-                    # The shift amount is chosen so the right/top cluster rolls
-                    # to the left/bottom, compacting the feature away from the border.
-                    sorted_x = np.sort(np.unique(occ_x))
-                    gap_x = np.diff(sorted_x)
-                    max_gap_x_idx = np.argmax(gap_x) if len(gap_x) > 0 else 0
-                    if len(gap_x) > 0 and gap_x[max_gap_x_idx] > sub_xdim * 0.5:
-                        shift_x_right = sub_xdim - int(sorted_x[max_gap_x_idx + 1])
-                    else:
-                        shift_x_right = 0
-                    sorted_y = np.sort(np.unique(occ_y))
-                    gap_y = np.diff(sorted_y)
-                    max_gap_y_idx = np.argmax(gap_y) if len(gap_y) > 0 else 0
-                    if len(gap_y) > 0 and gap_y[max_gap_y_idx] > sub_ydim * 0.5:
-                        shift_y_top = sub_ydim - int(sorted_y[max_gap_y_idx + 1])
-                    else:
-                        shift_y_top = 0
-                    # Roll both sub-arrays by the detected shifts so the
-                    # feature is compact and does not straddle the boundary.
-                    masked_field_1 = np.roll(masked_field_1, (shift_y_top, shift_x_right), axis=(0, 1))
-                    masked_field_2 = np.roll(masked_field_2, (shift_y_top, shift_x_right), axis=(0, 1))
-            else:
-                masked_field_1 = field_1.copy()
-                masked_field_2 = field_2.copy()
-
-                # Replace data outside of the current track mask area or NaN with 0
-                masked_field_1[tracknumber_1 != track_number_pix] = 0
-                masked_field_1[np.isnan(masked_field_1)] = 0
-
-                masked_field_2[tracknumber_2 != track_number_pix] = 0
-                masked_field_2[np.isnan(masked_field_2)] = 0
-
-            # Flip the second image, do an FFT convolution
-            result = fftconvolve(masked_field_1, masked_field_2[::-1, ::-1], mode='same')
-            # Get the index with max value (highest correlation)
-            # then reshape it to 2D to get x, y index
-
-            # ALTERNATIVE No. 1
-            y_step, x_step = np.apply_along_axis(np.mean, 1,
-                np.asarray(np.where(result>np.quantile(result, .995)))).round(0).astype('int')
-
-            y_dim, x_dim = np.shape(masked_field_1)
-            # Get the relative position from the center of the image
-            # This is the movement in x, y direction
-            y_lag[track_number] = np.floor(y_dim/2) - y_step
-            x_lag[track_number] = np.floor(x_dim/2) - x_step
-
-            # Compute per-feature mean pixel length for latlon grids
-            if pixel_area is not None:
-                if optimize_sub_array:
-                    sub_pa = pixel_area[ymin:ymax, xmin:xmax]
-                    feat_mask = (
-                        (tracknumber_1[ymin:ymax, xmin:xmax] == track_number_pix) |
-                        (tracknumber_2[ymin:ymax, xmin:xmax] == track_number_pix)
-                    )
+            # Check feature boundary span
+            # If boundary span > X fraction of domain, and periodic boundary condition is set,
+            # roll the data such that the feature does not span across the domain boundary
+            if (((xmax - xmin) >= xdim * max_feature_frac_x) or \
+                ((ymax - ymin) >= ydim * max_feature_frac_y)) and \
+                (pbc_direction != 'none'):
+                # Combine non-zero pixels from both time steps to detect
+                # which boundaries the feature crosses.
+                masked_fields = (np.abs(masked_field_1) > 0) | (np.abs(masked_field_2) > 0)
+                # Sub-array dimensions; indices are 0-based within the sub-box.
+                sub_ydim, sub_xdim = masked_fields.shape
+                occ_y, occ_x = np.where(masked_fields)
+                # Gap-based boundary detection:
+                # The largest gap in sorted occupied indices > 50% of the
+                # sub-array span indicates the feature wraps across that edge.
+                # The shift amount is chosen so the right/top cluster rolls
+                # to the left/bottom, compacting the feature away from the border.
+                sorted_x = np.sort(np.unique(occ_x))
+                gap_x = np.diff(sorted_x)
+                max_gap_x_idx = np.argmax(gap_x) if len(gap_x) > 0 else 0
+                if len(gap_x) > 0 and gap_x[max_gap_x_idx] > sub_xdim * 0.5:
+                    shift_x_right = sub_xdim - int(sorted_x[max_gap_x_idx + 1])
                 else:
-                    sub_pa = pixel_area
-                    feat_mask = (
-                        (tracknumber_1 == track_number_pix) |
-                        (tracknumber_2 == track_number_pix)
-                    )
-                pixel_length_per_feature[track_number] = np.sqrt(
-                    np.nanmean(sub_pa[feat_mask])
-                )
+                    shift_x_right = 0
+                sorted_y = np.sort(np.unique(occ_y))
+                gap_y = np.diff(sorted_y)
+                max_gap_y_idx = np.argmax(gap_y) if len(gap_y) > 0 else 0
+                if len(gap_y) > 0 and gap_y[max_gap_y_idx] > sub_ydim * 0.5:
+                    shift_y_top = sub_ydim - int(sorted_y[max_gap_y_idx + 1])
+                else:
+                    shift_y_top = 0
+                # Roll both sub-arrays by the detected shifts so the
+                # feature is compact and does not straddle the boundary.
+                masked_field_1 = np.roll(masked_field_1, (shift_y_top, shift_x_right), axis=(0, 1))
+                masked_field_2 = np.roll(masked_field_2, (shift_y_top, shift_x_right), axis=(0, 1))
+        else:
+            masked_field_1 = field_1.copy()
+            masked_field_2 = field_2.copy()
 
-    # Get time difference between the file pair
-    time_lag = dset2.variables['time'][0] - dset1.variables['time'][0]
+            # Replace data outside of the current track mask area or NaN with 0
+            masked_field_1[tracknumber_1 != track_number_pix] = 0
+            masked_field_1[np.isnan(masked_field_1)] = 0
+
+            masked_field_2[tracknumber_2 != track_number_pix] = 0
+            masked_field_2[np.isnan(masked_field_2)] = 0
+
+        # Flip the second image, do an FFT convolution
+        result = fftconvolve(masked_field_1, masked_field_2[::-1, ::-1], mode='same')
+
+        # An empty correlation map (a track that occupies a single row or column of the grid in both files has a bounding box
+        # without a row or column) has no peak: the movement can not be measured. The lags keep their NaN (the value of every
+        # track that is not measured), the track is logged and counted by count_unmeasurable_pairs, and the next track follows.
+        # (Before this check np.quantile of the empty map stopped the whole step with an IndexError.)
+        if result.size == 0:
+            logger.warning(f"No movement measurable for track {track_number} (empty bounding box of the mask): "
+                           f"{os.path.basename(filepairs[0])} -> {os.path.basename(filepairs[1])}")
+            continue
+
+        # Get the index with max value (highest correlation)
+        # then reshape it to 2D to get x, y index
+
+        # ALTERNATIVE No. 1
+        peak = np.where(result>np.quantile(result, .995))
+        if peak[0].size == 0:
+            # No pixel is strictly above the 99.5 % quantile: the largest values of the map are tied (a constant map, or a plateau at the
+            # maximum, which happens for a field that is constant over blocks of pixels, e.g. a model regridded from a coarse grid), so
+            # the peak position is not defined. The mean of the empty selection would be NaN and its cast to int a huge number (a huge lag
+            # that max_speed_thresh removes and the filter interpolates, with a direction of exactly 45 degrees). The lags keep their NaN,
+            # the pair is logged and counted by count_unmeasurable_pairs, and the next track follows.
+            logger.warning(f"No movement measurable for track {track_number} (no pixel above the 99.5 % quantile of the correlation map, "
+                           f"tied maximum): {os.path.basename(filepairs[0])} -> {os.path.basename(filepairs[1])}")
+            continue
+        y_step, x_step = np.apply_along_axis(np.mean, 1, np.asarray(peak)).round(0).astype('int')
+
+        y_dim, x_dim = np.shape(masked_field_1)
+        # Get the relative position from the center of the image
+        # This is the movement in x, y direction
+        y_lag[track_number] = np.floor(y_dim/2) - y_step
+        x_lag[track_number] = np.floor(x_dim/2) - x_step
+
+        # Mean distance of one grid step in x and in y over the pixels of the feature at both times
+        if lat2d is not None:
+            if not optimize_sub_array:
+                ymin, ymax, xmin, xmax = 0, ydim, 0, xdim
+            feat_mask = (
+                (tracknumber_1[ymin:ymax, xmin:xmax] == track_number_pix) |
+                (tracknumber_2[ymin:ymax, xmin:xmax] == track_number_pix)
+            )
+            # (the track numbers are masked arrays if they have missing values: those are not pixels of the feature)
+            pixel_length_per_feature[track_number] = get_feature_grid_step(lat2d, lon2d, np.ma.filled(feat_mask, False), ymin, xmin)
+
+    # Get time difference between the file pair (respecting non-standard calendars such as noleap)
+    from pyflextrkr.ft_utilities import elapsed_seconds, get_calendar
+    t1 = float(dset1.variables['time'][0])
+    t2 = float(dset2.variables['time'][0])
+    time_lag = float(elapsed_seconds(t2, t1, calendar=get_calendar(config)))
     base_time = dset1.variables['time'][0].copy()
 
     dset1.close()
     dset2.close()
+    if sparse:
+        return (measured, y_lag[measured], x_lag[measured], time_lag, base_time,
+                pixel_length_per_feature[measured])
     return y_lag, x_lag, time_lag, base_time, pixel_length_per_feature
+
+
+def get_feature_grid_step(lat2d, lon2d, feature_mask, ymin, xmin):
+    """
+    Mean distance towards the east and north of one grid step in x and one grid step in y, over the pixels of a feature.
+
+    Args:
+        lat2d: np.array, shape [y, x]
+            Latitude of the pixels of the full domain [degrees].
+        lon2d: np.array, shape [y, x]
+            Longitude of the pixels of the full domain [degrees].
+        feature_mask: np.array(bool), shape of the bounding box of the feature
+            True for the pixels of the feature.
+        ymin: int
+            First row of the bounding box in the full domain.
+        xmin: int
+            First column of the bounding box in the full domain.
+
+    Returns:
+        grid_step: np.array, shape [4]
+            x_east, x_north, y_east, y_north [km per grid step]; NaN if no pixel of the feature has a valid latitude/longitude.
+    """
+    ny, nx = feature_mask.shape
+    # One more pixel on each side (where the domain has one), so the differences at the edges of the box are centered as well
+    y0, x0 = max(ymin - 1, 0), max(xmin - 1, 0)
+    box = (slice(y0, ymin + ny + 1), slice(x0, xmin + nx + 1))
+    vectors = compute_grid_step_vectors(lat2d[box], lon2d[box])
+    # Vectors of the pixels of the feature [4, pixels], without the ones with missing latitude/longitude
+    values = vectors[:, ymin - y0:ymin - y0 + ny, xmin - x0:xmin - x0 + nx][:, feature_mask]
+    values = values[:, np.isfinite(values).all(axis=0)]
+    if values.shape[1] == 0:
+        return np.full(4, np.nan)
+    return values.mean(axis=1)
 
 
 def get_pixel_size_of_clouds(
@@ -437,6 +490,62 @@ def get_bounding_box_for_fft(in1, in2, track_number):
     xmax = max(cmax1, cmax2)
     return ymin, ymax, xmin, xmax
 
+def get_speed_max_nan_pair_fraction(config):
+    """
+    Largest share of the measured feature pairs that may have no measurable movement (config key speed_max_nan_pair_fraction).
+
+    Args:
+        config: dictionary
+            Config parameters. speed_max_nan_pair_fraction: float between 0 and 1; 0: the step stops if any pair has no
+            measurable movement, 1: it never stops. Default (key missing or null): 0.05.
+
+    Returns:
+        fraction: float
+            The limit, between 0 and 1. A value outside that range raises a ValueError.
+    """
+    value = config.get("speed_max_nan_pair_fraction", None)
+    if value is None:
+        return 0.05
+    fraction = float(value)
+    if not 0.0 <= fraction <= 1.0:
+        raise ValueError(f"speed_max_nan_pair_fraction must be between 0 and 1, it is {value}")
+    return fraction
+
+
+def count_unmeasurable_pairs(results, config):
+    """
+    Count the feature pairs without a measurable movement and stop the step if there are too many.
+
+    A feature pair (one track in two pixel files) was measured if the track is in the result of the file pair
+    (movement_of_feature_fft with sparse=True) and has no movement if its lag is NaN (empty bounding box or tied maximum of the correlation, see there). A few such
+    pairs are a corner case; a large share means that the pixel files or the precipitation field are not consistent.
+
+    Args:
+        results: list of tuples
+            One per file pair: (track_index, y_lag, x_lag, time_lag, base_time, pixel_length), movement_of_feature_fft with sparse=True.
+        config: dictionary
+            Config parameters (speed_max_nan_pair_fraction, see get_speed_max_nan_pair_fraction).
+
+    Returns:
+        n_measured: int
+            Number of feature pairs that were measured.
+        n_nan: int
+            Number of them without a measurable movement.
+    """
+    logger = logging.getLogger(__name__)
+    limit = get_speed_max_nan_pair_fraction(config)
+    n_measured = int(sum(len(r[0]) for r in results))
+    n_nan = int(sum(np.count_nonzero(np.isnan(np.asarray(r[1], dtype=float))) for r in results))
+    share = n_nan / n_measured if n_measured > 0 else 0.0
+    logger.info(f"Feature pairs measured: {n_measured:,}; without a measurable movement: {n_nan:,} ({100 * share:.4f} %), "
+                f"limit speed_max_nan_pair_fraction: {limit}")
+    if n_nan > limit * n_measured:
+        raise RuntimeError(f"{n_nan:,} of {n_measured:,} measured feature pairs ({100 * share:.2f} %) have no measurable movement, "
+                           f"more than speed_max_nan_pair_fraction = {limit}: the pixel files or the precipitation field are "
+                           f"inconsistent (tracks in a single row or column of the grid, or correlation maps with a tied maximum?); raise the limit only if this is expected")
+    return n_measured, n_nan
+
+
 def offset_to_speed(x, y, time_lag):
     """
     Return normalized speed assuming uniform grid.
@@ -447,7 +556,8 @@ def offset_to_speed(x, y, time_lag):
         y: np.array
             Movement in y-direction.
         time_lag: np.array
-            Time lag for each movement.
+            Time lag of each file pair: one value per row for 2-D x and y [pairs, tracks],
+            one value per element (same shape as x) for 1-D x and y.
 
     Returns:
         r_mag: np.array
@@ -463,72 +573,199 @@ def offset_to_speed(x, y, time_lag):
     # ATERNATIVE No.1 (effective but maybe.too.complex?)
     z = np.logical_and((y+x)==0, (y*x)==0)
     r_dir = -np.arctan2(y, x) *180/np.pi +90
-    r_dir[r_dir<0] = (r_dir +360)[r_dir<0]
+    negative = r_dir < 0
+    r_dir[negative] = r_dir[negative] + 360
     r_dir[z] = np.nan
     # Movement speed [n_grid / second]
-    r_speed = np.array([r_mag_i / (time_lag) for r_mag_i in r_mag.T]).T
+    time_lag = np.asarray(time_lag)
+    if r_mag.ndim == 2:
+        time_lag = time_lag.reshape(-1, 1)
+    r_speed = r_mag / time_lag
     return r_mag, r_dir, r_speed
 
-def define_movement_dataset(
-        base_time,
-        lag,
-        movement_dir,
-        movement_mag,
-        movement_speed,
-        movement_x,
-        movement_y,
-        ntimes,
-        ntracks,
-        stats_basetime,
-        times_coord,
-        times_dimname,
-        tracks_coord,
-        tracks_dimname,
-):
-    # Create arrays to match track stats structure
+def nearest_pair_index(pair_basetime, start_basetime):
+    """
+    Index of the file pair whose base time is nearest to each start time: the first minimum of
+    np.abs(pair_basetime - start_time), i.e. np.nanargmin, for all start times at once.
+
+    Args:
+        pair_basetime: np.array, shape [npairs]
+            Base time of each file pair [seconds].
+        start_basetime: np.array, shape [ntracks]
+            Start time of each track [seconds]; NaN gives -1.
+
+    Returns:
+        index: np.array(int64), shape [ntracks]
+    """
+    pair_basetime = np.asarray(pair_basetime, dtype=float)
+    start_basetime = np.asarray(start_basetime, dtype=float)
+    npairs = len(pair_basetime)
+    index = np.full(start_basetime.shape, -1, dtype=np.int64)
+    valid = np.isfinite(start_basetime)
+    if npairs == 0 or not valid.any():
+        return index
+    order = np.argsort(pair_basetime, kind="stable")
+    sorted_time = pair_basetime[order]
+    pos = np.searchsorted(sorted_time, start_basetime[valid])
+    left = np.clip(pos - 1, 0, npairs - 1)
+    right = np.clip(pos, 0, npairs - 1)
+    pick = np.where(np.abs(sorted_time[left] - start_basetime[valid]) <= np.abs(sorted_time[right] - start_basetime[valid]),
+                    left, right)
+    index[valid] = order[pick]
+    return index
+
+
+def pixel_movement_to_km(x_lag, y_lag, time_lag, pixel_length):
+    """
+    Convert the movement of features from pixels to distance, speed and direction.
+
+    Args:
+        x_lag: np.array, shape [n]
+            Movement in the grid x-direction [pixels], may be fractional.
+        y_lag: np.array, shape [n]
+            Movement in the grid y-direction [pixels], may be fractional.
+        time_lag: np.array, shape [n]
+            Time between the two files [seconds].
+        pixel_length: np.array, shape [n] or [n, 4]
+            [n]: pixel size [km] of a grid with the same spacing in x and y (area_method 'fixed'). The components are those along the
+            grid x and y directions.
+            [n, 4]: grid step vectors x_east, x_north, y_east, y_north [km per grid step] (area_method 'latlon', get_feature_grid_step).
+            The components are zonal (positive towards the east) and meridional (positive towards the north) for any grid orientation.
+
+    Returns:
+        mag: np.array, shape [n]
+            Movement distance [km].
+        x_km, y_km: np.array, shape [n]
+            Components of the movement [km], see pixel_length.
+        speed: np.array, shape [n]
+            Movement speed [m/s].
+        theta: np.array, shape [n]
+            Direction of the movement [degrees], 0: northward (along y), 90: eastward (along x); NaN without movement.
+    """
+    # Magnitude and direction in grid units
+    r_mag, theta, r_speed = offset_to_speed(x_lag, y_lag, time_lag)
+    if pixel_length.ndim == 1:
+        return r_mag * pixel_length, x_lag * pixel_length, y_lag * pixel_length, r_speed * pixel_length * 1000., theta
+
+    # Sum of the displacement vectors of the x steps and of the y steps
+    x_east, x_north, y_east, y_north = pixel_length.T
+    east = x_lag * x_east + y_lag * y_east
+    north = x_lag * x_north + y_lag * y_north
+    mag = np.hypot(east, north)
+    # Direction of the vector, no direction without movement (theta of the grid units is NaN or mag == 0)
+    theta = np.where(np.isnan(theta) | (mag == 0), np.nan, np.degrees(np.arctan2(east, north)) % 360.0)
+    # An angle just below 360 is stored as 360 in float32: northward is 0
+    theta[theta.astype(np.float32) >= 360.0] = 0.0
+    return mag, east, north, mag / time_lag * 1000., theta
+
+
+def movement_entries(results, stats_start_basetime, ntimes, lag):
+    """
+    Movement of the tracks as a list of (track, time index) entries, from the measurements of every file pair on the time axis
+    of the track statistics (the first time of a track is the file pair nearest to its start time).
+
+    Args:
+        results: list of tuples
+            One per file pair: (track_index, y_lag, x_lag, time_lag, base_time, pixel_length) of the tracks that
+            were measured in that pair (movement_of_feature_fft with sparse=True).
+        stats_start_basetime: np.array, shape [ntracks]
+            Base time of the first time of every track.
+        ntimes: int
+            Length of the times dimension of the track statistics; entries at later time indices are dropped.
+        lag: int
+            Lag between the files of a pair (lag_for_speed).
+
+    Returns:
+        entries: dictionary or None
+            None if nothing was measured. Else track and k (int64 arrays: track index and time index of every entry that is
+            kept) and the arrays of the entries: movement_distance [km], movement_speed [m/s], movement_theta [degrees],
+            movement_distance_x, movement_distance_y [km].
+    """
+    ntracks = len(stats_start_basetime)
+    npairs = len(results)
+    if npairs == 0:
+        return None
+    counts = np.array([len(r[0]) for r in results], dtype=np.int64)
+    if counts.sum() == 0:
+        return None
+    pair_index = np.repeat(np.arange(npairs), counts)
+    track = np.concatenate([np.asarray(r[0], dtype=np.int64) for r in results])
+    y_lag = np.concatenate([np.asarray(r[1], dtype=float) for r in results])
+    x_lag = np.concatenate([np.asarray(r[2], dtype=float) for r in results])
+    pixel_length = np.concatenate([np.asarray(r[5], dtype=float) for r in results])
+    time_lag = np.asarray([r[3] for r in results], dtype=float)[pair_index]
+    pair_basetime = np.asarray([r[4] for r in results], dtype=float)
+
+    # Movement magnitude [km], components [km], speed [m/s], direction (0 deg = North)
+    movement_mag, movement_x, movement_y, movement_speed, r_dir = pixel_movement_to_km(x_lag, y_lag, time_lag, pixel_length)
+    # Distances per time step
+    movement_mag, movement_x, movement_y = movement_mag / lag, movement_x / lag, movement_y / lag
+
+    # Time index of every entry in its track: pair index minus the pair index of the track start
+    start = nearest_pair_index(pair_basetime, stats_start_basetime)
+    k = pair_index - start[track]
+    # A track's movement ends at its last finite speed (later pairs are not copied)
+    finite = np.isfinite(movement_speed)
+    last = np.full(ntracks, -1, dtype=np.int64)
+    np.maximum.at(last, track[finite], pair_index[finite])
+    keep = (start[track] >= 0) & (k >= 0) & (k < ntimes) & (pair_index <= last[track])
+    return {"track": track[keep], "k": k[keep], "movement_distance": movement_mag[keep],
+            "movement_speed": movement_speed[keep], "movement_theta": r_dir[keep],
+            "movement_distance_x": movement_x[keep], "movement_distance_y": movement_y[keep]}
+
+
+def align_movement_to_tracks(results, stats_start_basetime, ntimes, lag):
+    """
+    Movement of the tracks, from the measurements of every file pair to arrays [tracks, times] on the time axis of the
+    track statistics (the first time of a track is the file pair nearest to its start time).
+
+    Args:
+        results: list of tuples
+            One per file pair: (track_index, y_lag, x_lag, time_lag, base_time, pixel_length) of the tracks that
+            were measured in that pair (movement_of_feature_fft with sparse=True).
+        stats_start_basetime: np.array, shape [ntracks]
+            Base time of the first time of every track.
+        ntimes: int
+            Length of the times dimension of the track statistics.
+        lag: int
+            Lag between the files of a pair (lag_for_speed).
+
+    Returns:
+        movement: dictionary of np.array(float32), shape [ntracks, ntimes], NaN where not measured:
+            movement_distance [km], movement_speed [m/s], movement_theta [degrees],
+            movement_distance_x, movement_distance_y [km]
+    """
+    ntracks = len(stats_start_basetime)
+    out = {name: np.full((ntracks, ntimes), np.nan, dtype=np.float32) for name in
+           ("movement_distance", "movement_speed", "movement_theta", "movement_distance_x", "movement_distance_y")}
+    entries = movement_entries(results, stats_start_basetime, ntimes, lag)
+    if entries is None:
+        return out
+    for name in out:
+        out[name][entries["track"], entries["k"]] = entries[name]
+    return out
+
+
+def movement_attrs(lag):
+    """
+    Attributes of the movement variables.
+
+    Note: movement_distance (and its x, y components) is the displacement between the two files of a pair divided by lag, i.e. km per
+    time step, while its 'comments' attribute says "total movement ... between lag estimates"; the text is kept so that files of
+    different versions have the same attributes. movement_speed is the full displacement over the time between the two files, in m/s,
+    so it does not depend on lag. At lag 1 the two readings agree.
+
+    Args:
+        lag: int
+            Lag between the files of a pair (lag_for_speed).
+
+    Returns:
+        attrs: dictionary
+            {variable name: attributes} of movement_distance, movement_speed, movement_theta, movement_distance_x and
+            movement_distance_y.
+    """
     fillval_f = np.nan
-    tracks_movement_mag = np.full((ntracks, ntimes), fillval_f, dtype=np.float32)
-    tracks_movement_speed = np.full((ntracks, ntimes), fillval_f, dtype=np.float32)
-    tracks_movement_dir = np.full((ntracks, ntimes), fillval_f, dtype=np.float32)
-    tracks_movement_x = np.full((ntracks, ntimes), fillval_f, dtype=np.float32)
-    tracks_movement_y = np.full((ntracks, ntimes), fillval_f, dtype=np.float32)
-    # Loop over each track to align the data
-    for track_number in np.arange(0, ntracks):
-        # Find matching track start base_time
-        start_time = stats_basetime[track_number, 0]
-        # base_time_diff = np.abs(base_time - np.array(start_time))
-        base_time_diff = np.abs(base_time - start_time)
-        start_idx = np.nanargmin(base_time_diff)
-        # Find valid movement value indices
-        valid_indices = np.where(np.isfinite(movement_speed[:, track_number]))[0]
-
-        if len(valid_indices) < 1:
-            continue
-        else:
-            end_idx = valid_indices[-1]
-
-        duration = np.min([ntimes, end_idx - start_idx + 1])
-        # Put movement data to track stats array format: var[tracks, times]
-        tracks_movement_mag[track_number, 0:duration] = \
-            movement_mag[start_idx:start_idx + duration, track_number]
-        tracks_movement_speed[track_number, 0:duration] = \
-            movement_speed[start_idx:start_idx + duration, track_number]
-        tracks_movement_dir[track_number, 0:duration] = \
-            movement_dir[start_idx:start_idx + duration, track_number]
-        tracks_movement_x[track_number, 0:duration] = \
-            movement_x[start_idx:start_idx + duration, track_number]
-        tracks_movement_y[track_number, 0:duration] = \
-            movement_y[start_idx:start_idx + duration, track_number]
-
-    # Define new variables dictionary
-    var_dict = {
-        "movement_distance": tracks_movement_mag,
-        "movement_speed": tracks_movement_speed,
-        "movement_theta": tracks_movement_dir,
-        "movement_distance_x": tracks_movement_x,
-        "movement_distance_y": tracks_movement_y,
-    }
-    var_attrs = {
+    return {
         "movement_distance": {
             "long_name": "Movement distance along angle movement_theta",
             "units": "km",
@@ -558,6 +795,50 @@ def define_movement_dataset(
             "_FillValue": fillval_f,
         },
     }
+
+
+def movement_global_attrs(config):
+    """
+    Global attributes that tell how the movement was converted from pixels to km.
+
+    Args:
+        config: dictionary
+            Config parameters (area_method, default 'fixed').
+
+    Returns:
+        attrs: dictionary
+            movement_components for area_method 'latlon'; empty for 'fixed'. Files made with area_method 'latlon' without this attribute
+            have the movement converted with one length for x and y, sqrt(mean pixel area of the feature): on a regular lat/lon grid the
+            zonal component is too large by 1/sqrt(cos(lat)) and the meridional one too small by sqrt(cos(lat)).
+    """
+    if config.get("area_method", "fixed") != "latlon":
+        return {}
+    return {"movement_components": "zonal and meridional, from the mean east and north distance of the grid steps of each feature"}
+
+
+def define_movement_dataset(
+        movement,
+        lag,
+        times_coord,
+        times_dimname,
+        tracks_coord,
+        tracks_dimname,
+):
+    """
+    Dataset of the movement variables ([tracks, times], same structure as the track statistics).
+
+    Args:
+        movement: dictionary
+            Arrays of align_movement_to_tracks.
+        lag: int
+            Lag between the files of a pair (lag_for_speed).
+        times_coord, tracks_coord: np.array
+            Coordinates of the times and tracks dimensions.
+        times_dimname, tracks_dimname: string
+            Dimension names.
+    """
+    var_dict = movement
+    var_attrs = movement_attrs(lag)
     # Define output variable dictionary
     varlist = {}
     for key, value in var_dict.items():
@@ -572,9 +853,64 @@ def define_movement_dataset(
     ds_vars = xr.Dataset(varlist, coords=coordlist)
     return ds_vars
 
+def filter_track_movement(m_mag, m_speed, m_theta, m_x, m_y, times, max_speed_thresh):
+    """
+    Filter and interpolate the movement of one track, in place.
+
+    The values below max_speed_thresh are kept exactly as they were measured. A track with fewer than 3 of them gets NaN. The measured values
+    at or above max_speed_thresh are replaced:
+      - between two kept values: speed and distance are interpolated linearly in time, so they are never negative and never above the kept
+        values around them; the direction is that of the linearly interpolated displacement vector (the direction of the rejected
+        measurement is not used), the components are the distance along that direction (no direction, e.g. both neighbours without
+        movement: NaN direction and zero components);
+      - before the first or after the last kept value: all five variables are NaN.
+    (Before 2026-12 all the values were evaluated from a quadratic spline through the kept ones: it overshot to negative speeds and speeds
+    above the threshold in the gaps, and gave -1e-16 at times without movement.)
+
+    Args:
+        m_mag, m_speed, m_theta, m_x, m_y: np.array, shape [times of the track]
+            Movement distance, speed, direction and the two components of the track (views of the arrays, they are changed).
+        times: np.array, shape [times of the track]
+            Time index of each value.
+        max_speed_thresh: float
+            Speeds below it are kept as measured.
+
+    Returns:
+        enough: bool
+            False if the track had too few values and was set to NaN.
+    """
+    variables = (m_mag, m_speed, m_theta, m_x, m_y)
+    measured = ~np.isnan(m_speed)
+    keep = measured & (m_speed < max_speed_thresh)
+    if np.count_nonzero(keep) < 3:
+        for values in variables:
+            values[:] = np.nan
+        return False
+    replace = measured & ~keep
+    if not replace.any():
+        return True
+    # Linear interpolation in time between the kept values, NaN outside of them
+    x, xnew = times[keep], times[replace]
+    interp = lambda values: np.interp(xnew, x, values[keep].astype(np.float64), left=np.nan, right=np.nan)
+    speed, mag, dx, dy = interp(m_speed), interp(m_mag), interp(m_x), interp(m_y)
+    # Direction of the interpolated displacement: 0 north, 90 east; none if the vector is zero
+    theta = np.degrees(np.arctan2(dx, dy)) % 360.0
+    theta[theta.astype(np.float32) >= 360.0] = 0.0
+    still = (dx == 0) & (dy == 0)
+    m_speed[replace], m_mag[replace] = speed, mag
+    m_theta[replace] = np.where(still, np.nan, theta)
+    m_x[replace] = np.where(still, 0.0, mag * np.sin(np.radians(theta)))
+    m_y[replace] = np.where(still, 0.0, mag * np.cos(np.radians(theta)))
+    return True
+
+
 def filter_interp_speed(dset, config):
     """
     Filter and interpolate high values of movement_speed.
+
+    Tracks with fewer than 3 speed values below max_speed_thresh get NaN. For the others the values at or above the
+    threshold are interpolated (linear) from the ones below it, see filter_track_movement. Only the tracks that have any movement value are
+    visited (the others are NaN already and stay NaN), with numpy slices.
 
     Args:
         dset: Xarray Dataset
@@ -593,12 +929,8 @@ def filter_interp_speed(dset, config):
 
     logger = logging.getLogger(__name__)
 
-    move_r = dset['movement_speed']
-    mask_r = move_r < max_speed_thresh
-    mask_nan = np.logical_not(np.isnan(move_r))
-    total_mask = np.logical_and(mask_r, mask_nan)
-
     fillval_f = np.nan
+    times = dset[times_dimname].values
     m_mag = dset['movement_distance'].values
     m_speed = dset['movement_speed'].values
     m_theta = dset['movement_theta'].values
@@ -610,47 +942,9 @@ def filter_interp_speed(dset, config):
     m_x_attrs = dset['movement_distance_x'].attrs
     m_y_attrs = dset['movement_distance_y'].attrs
 
-    for track in np.arange(0, len(dset[tracks_dimname])):
-        if np.count_nonzero(dset['movement_speed'][track] < max_speed_thresh) < 3:
+    for track in np.where(np.any(~np.isnan(m_speed), axis=1))[0]:
+        if not filter_track_movement(m_mag[track], m_speed[track], m_theta[track], m_x[track], m_y[track], times, max_speed_thresh):
             logger.debug('Not enough values in Track %d' % track)
-            m_mag[track] = fillval_f
-            m_speed[track] = fillval_f
-            m_theta[track] = fillval_f
-            m_x[track] = fillval_f
-            m_y[track] = fillval_f
-        else:
-            x = dset[times_dimname][total_mask[track]]
-            xm = dset[times_dimname][mask_nan[track]]
-            spd = dset['movement_speed'][track][total_mask[track]]
-        # because THETA is now not being interpolated
-            theta = dset['movement_theta'][track][xm]
-            mag = dset['movement_distance'][track][total_mask[track]]
-            intp_r = interp1d(x, spd, kind='quadratic', fill_value=fillval_f, bounds_error=False)
-        # the interpolation of THETA is now not necessary (np.nan also implies no movement --NOW--)
-            intp_mag = interp1d(x, mag, kind='quadratic', fill_value=fillval_f, bounds_error=False)
-
-            # # Original formula from Joe
-            # # mov_x = 3.6 * intp_r(dset[times_dimname][mask_nan[track]]) * np.cos(
-            # #     np.pi / 180.0 * intp_theta(dset[times_dimname][mask_nan[track]]))
-            # # mov_y = 3.6 * intp_r(dset[times_dimname][mask_nan[track]]) * np.sin(
-            # #     np.pi / 180.0 * intp_theta(dset[times_dimname][mask_nan[track]]))
-            # # TODO: need to double check the following formula
-            # mov_x = intp_mag(xm) * np.cos(np.pi / 180.0 * intp_theta(xm))
-            # mov_y = intp_mag(xm) * np.sin(np.pi / 180.0 * intp_theta(xm))
-
-            # original formula from FELIPERIOSG (already checked as we're dealing with azimuths now)
-            mov_x = intp_mag(xm) * np.sin(np.pi / 180.0 * theta.values)
-            mov_y = intp_mag(xm) * np.cos(np.pi / 180.0 * theta.values)
-            # NP.NAN here (in XM) means no movement (check ALTERNATIVE 1 in "offset_to_speed")
-            mov_x[np.isnan(mov_x)] = 0
-            mov_y[np.isnan(mov_y)] = 0
-
-            # Interpolate values
-            m_mag[track][mask_nan[track]] = intp_mag(xm)
-            m_speed[track][mask_nan[track]] = intp_r(xm)
-            # m_theta[track][mask_nan[track]] = intp_theta(xm)
-            m_x[track][mask_nan[track]] = mov_x
-            m_y[track][mask_nan[track]] = mov_y
 
     # Update variables in dataset
     dset['movement_distance'] = ((tracks_dimname, times_dimname), m_mag, m_mag_attrs)

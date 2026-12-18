@@ -1,7 +1,6 @@
 import sys
 import logging
 import dask
-from dask.distributed import wait
 from pyflextrkr.ft_utilities import subset_files_timerange, match_drift_times
 from pyflextrkr.tracksingle_drift import trackclouds
 
@@ -91,6 +90,7 @@ def tracksingle_driver(config):
                 )
             results.append(result)
         final_result = dask.compute(*results)
+        from dask.distributed import wait       # only the parallel mode needs the `distributed` package (the CI environment has none)
         wait(final_result)
     else:
         sys.exit('Valid parallelization flag not provided.')
