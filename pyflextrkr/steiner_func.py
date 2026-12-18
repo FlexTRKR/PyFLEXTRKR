@@ -1,5 +1,6 @@
 import numpy as np
 from scipy import ndimage, signal
+from pyflextrkr.ft_utilities import local_min_npix
 
 def background_intensity(refl, mask_goodvalues, dx, dy, bkg_rad, convolve_method):
     """
@@ -495,6 +496,50 @@ def label_cells_fast(convmask, min_cellpix):
     return sortedlabelcell_number2d, sortedcell_npix
 
 
+def dilate_label_conv_mask(conv_mask, radius_m, dx, dy, good=None):
+    """
+    Group nearby convective pixels into labeled convective features: dilate the convective mask by a
+    circular disc and label the 8-connected regions of the result, sorted by size.
+
+    Convective cells that do not touch but are less than 2 x radius_m apart end up in the same
+    feature, so a line of separate convective cells becomes one feature. Used to tell an organized
+    convective line from isolated multi-cell convection in the MCS lifecycle staging.
+
+    Args:
+        conv_mask: 2D bool or int np.array, non-zero = convective pixel (e.g. convsf == CONVECTIVE).
+        radius_m: float, radius of the dilation disc [m]. <= 0: no dilation, the 8-connected regions
+            of conv_mask itself are labeled.
+        dx, dy: float, grid spacing in x and y [m].
+        good: 2D np.array, optional, valid-data mask (1 = valid, as mask_goodvalues). The dilation
+            only extends over valid pixels; convective pixels always keep their label.
+
+    Returns:
+        labels: 2D np.array(int32), region number at every pixel of the dilated mask, sorted by size
+            (largest = 1); 0 = not part of any region.
+    """
+    conv_mask = np.asarray(conv_mask) > 0
+    labels = np.zeros(conv_mask.shape, dtype=np.int32)
+    if not conv_mask.any():
+        return labels
+
+    region = conv_mask
+    if radius_m > 0:
+        # Exact distance (in meters) from every pixel to the nearest convective pixel
+        dist = ndimage.distance_transform_edt(~conv_mask, sampling=(dy, dx))
+        near = dist <= radius_m
+        if good is not None:
+            near &= (np.asarray(good) == 1)
+        region = conv_mask | near
+
+    raw, nregions = ndimage.label(region, structure=np.ones((3, 3), dtype=int))
+    counts = np.bincount(raw.ravel(), minlength=nregions + 1)
+    # Original label numbers from the largest to the smallest region (stable: ties keep scan order)
+    by_size = np.argsort(-counts[1:], kind="stable") + 1
+    lookup = np.zeros(nregions + 1, dtype=np.int32)
+    lookup[by_size] = np.arange(1, nregions + 1, dtype=np.int32)
+    return lookup[raw]
+
+
 def expand_conv_core_fast(score, radii_expand, dx, dy, min_corenpix=1):
     """
     Vectorized version of expand_conv_core.  Produces bit-identical output.
@@ -754,6 +799,46 @@ def steiner_classification(
     return (sclass_new,score)
 
 
+def remove_small_regions(field, min_npix, pixel_area=None, min_area=None):
+    """
+    Set the connected regions of a field that have fewer than min_npix pixels to 0 (in place).
+
+    Regions are the connected non-zero pixels as labeled by scipy.ndimage.label (4-connectivity). The sizes of all regions come
+    from one histogram of the labels; the original loops looked for every region with np.where(labels == region), a scan of the
+    whole grid per region (5 s for 1,000 regions on the 1059 x 1799 grid).
+
+    Args:
+        field: ndarray (2D)
+            Integer or boolean field, 0 = no region. Changed in place.
+        min_npix: int
+            Regions with fewer pixels are removed (used when pixel_area is None).
+        pixel_area: ndarray (2D), default=None
+            Pixel area [km^2], same shape as field (area_method 'latlon'). With min_area, the minimum pixel count of each
+            region is int(min_area / mean pixel area of the region) (ft_utilities.local_min_npix) instead of min_npix.
+        min_area: float, default=None
+            Minimum area of a region [km^2], used with pixel_area.
+
+    Returns:
+        field: ndarray
+            The same array, without the small regions.
+    """
+    # Label the connected regions (4-connectivity)
+    regions, num_regions = ndimage.label(field)
+    if num_regions == 0:
+        return field
+    if (pixel_area is not None) and (min_area is not None):
+        # Lat/lon grid: minimum pixel count of each region from its own mean pixel area (int() truncation, as min_npix)
+        min_npix_region, npix = local_min_npix(regions, pixel_area, min_area, rounding="floor")
+        small = npix < min_npix_region
+    else:
+        # Uniform grid: one minimum pixel count for all regions
+        npix = np.bincount(regions.ravel(), minlength=num_regions + 1)
+        small = npix < min_npix
+    small[0] = False                       # label 0 is the background
+    field[small[regions]] = 0
+    return field
+
+
 def mod_steiner_classification(
         types_steiner,
         refl,
@@ -774,6 +859,7 @@ def mod_steiner_classification(
         return_diag=False,
         convolve_method='fft',
         dilate_method='orig',
+        pixel_area=None,
 ):
     """
     Modified Steiner et al. (1995) algorithm for echo classification using the reflectivity field
@@ -819,7 +905,13 @@ def mod_steiner_classification(
     return_diag: bool, optional
         A flag to return more fields for diagnostic purpose (default False)
     convolve_method: string, optional
-        Choose which convolution method to use in Scipy: 'ndimage' (default), or 'signal'
+        Choose which convolution method to use in Scipy: 'fft' (default), 'ndimage', or 'signal'
+    dilate_method: string, optional
+        Convective radius dilation: 'orig' (default) or 'edt'
+    pixel_area: ndarray (2D), optional
+        Pixel area [km^2], same shape as refl (area_method 'latlon'). If given, min_corearea and min_cellarea are converted
+        to pixels per core/cell with the mean pixel area of that core/cell; None (default): with dx * dy for all.
+        The background and convective radii are still converted with dx and dy.
 
     Returns:
     ===========
@@ -865,13 +957,9 @@ def mod_steiner_classification(
         # dx, dy are in [meter], min_corearea is in [km^2], convert all to [meter]
         min_corenpix = int(min_corearea * (1000**2) / (dx * dy))
 
-        # Remove small cores
-        # Label connected core pixels as regions
-        tmpregions, num_regions = ndimage.label(score_keep)
-        for rr in range(1, num_regions+1):
-            rid = np.where(tmpregions == rr)
-            if (len(rid[0]) < min_corenpix):
-                score_keep[rid] = 0
+        # Remove small cores (connected core pixels are regions); on a lat/lon grid (pixel_area) the minimum pixel count
+        # of each core comes from its own mean pixel area
+        remove_small_regions(score_keep, min_corenpix, pixel_area=pixel_area, min_area=min_corearea)
     else:
         score_keep = score
 
@@ -908,13 +996,9 @@ def mod_steiner_classification(
         # Convert min_corearea to number of pixels
         # dx, dy are in [meter], min_corearea is in [km^2], convert all to [meter]
         min_cellnpix = int(min_cellarea * (1000**2) / (dx * dy))
-        # Remove small cells
-        # Label connected cell pixels as regions
-        tmpregions, num_regions = ndimage.label(score_dilate_keep)
-        for rr in range(1, num_regions+1):
-            rid = np.where(tmpregions == rr)
-            if (len(rid[0]) < min_cellnpix):
-                score_dilate_keep[rid] = 0
+        # Remove small cells (connected cell pixels are regions); on a lat/lon grid (pixel_area) the minimum pixel count
+        # of each cell comes from its own mean pixel area
+        remove_small_regions(score_dilate_keep, min_cellnpix, pixel_area=pixel_area, min_area=min_cellarea)
         # Replace cell array
         score_dilate = score_dilate_keep
 
