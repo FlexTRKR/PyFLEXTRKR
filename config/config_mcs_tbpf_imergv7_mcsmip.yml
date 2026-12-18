@@ -44,7 +44,7 @@ stats_path_name: stats
 pixel_path_name: mcstracking
 
 # Land mask file
-landmask_filename: /pscratch/sd/f/feng045/DYAMOND/maps/IMERG_landmask_180W-180E_60S-60N.nc
+landmask_filename: /global/cfs/cdirs/m1867/zfeng/gpm/map_data/IMERG_landmask_180W-180E_60S-60N.nc
 landmask_varname: landseamask
 landmask_x_dimname: lon
 landmask_y_dimname: lat

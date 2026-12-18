@@ -88,6 +88,12 @@ pip install -e .
 
 Any changes to the source code will be reflected in the running version.  
 
+The installation also adds the command-line tool [`rowsdump`](#command-line-tool-rowsdump) to the environment. If you installed PyFLEXTRKR from source before this tool was added, run the installation once more: a `git pull` alone does not create new commands. In an environment that already has the dependencies, this changes nothing but PyFLEXTRKR itself:
+
+```bash
+pip install --no-deps --no-build-isolation -e .
+```
+
 # **4. Example Data and Runscripts**
 
 ---
@@ -171,8 +177,42 @@ python ./runscripts/run_celltracking.py ./config/config_nexrad500m_example.yml
 python ./runscripts/run_mcs_tbpf.py ./config/config_wrf4km_mcs_tbpf_example.yml
 ```
 
+For MCS tracking from Tb and precipitation, `runscripts/run_mcs_tbpf_unified.py` supersedes the `run_mcs_tbpf*.py` scripts: one script, the MCSMIP or the Feng et al. (2021) robust MCS definition chosen by the config key `robustmcs_definition`, output checks, row-table statistics, one job per month stitched into a year, optional monthly rain maps. See [docs/tbpf_mcs_workflow.md](docs/tbpf_mcs_workflow.md); what a year of global tracking costs (E3SM and IMERG, per step, in wall-clock time and node-hours) is in [docs/performance_tbpf.md](docs/performance_tbpf.md).
+
 ### **Example run scripts and config files are in the highlighted directories:**
 ![](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/run_command_explanation.png)
+
+### **MCS tracking campaigns over months or years (recommended for new Tb + precipitation runs)**
+
+For long MCS tracking from Tb (or OLR) and precipitation, a generator writes the Slurm jobs of a whole campaign from one config template: one
+track job per month, all running at the same time, then one stats job per year that joins the months into continuous tracks and computes the
+statistics. The results equal those of a single run of the whole period. A year of global 0.1 degree hourly data takes about 1 hour of compute
+time and 6 to 7 node-hours, 5 to 6 times faster than the earlier scripts. The statistics are written both as compact row tables and as the usual
+netCDF file. Optional monthly rain maps and precipitation along the tracks are included.
+
+```bash
+cd config
+python generate_tbpf_mcstracking_scripts.py -s 2009-01 -e 2009-12 -c my_template.yml -o campaign_2009 \
+    --input-dir /path/to/olr_pcp --root-path /path/to/output --account <account> --stats-nodes 4            # writes the jobs
+python generate_tbpf_mcstracking_scripts.py <the same options> --submit                                    # submits them
+```
+
+What to fill in (data location, file names, variable names, resolution) and how to check the results: [docs/tbpf_campaign_quickstart.md](docs/tbpf_campaign_quickstart.md).
+
+
+### **Command-line tool: `rowsdump`**
+
+`rowsdump` shows what is in the Parquet track statistics (`stats_format: rows`), as `ncdump -h` does for a netCDF file: dimensions, variables with units, and global attributes. It reads only the metadata, so it takes less than a second for a file of any size (longer when the file system is slow).
+
+```bash
+conda activate flextrkr
+rowsdump mcs_tracks_final_X.rows                       # a statistics folder
+rowsdump mcs_tracks_final_X.rows -v track_status -a    # all attributes of a variable
+rowsdump config.yml                                    # lists the statistics files of a tracking config and asks which one to show
+rowsdump config.yml --step final                       # shows the final statistics (or a step name or number, or all)
+```
+
+All options, an example of the output, and other tools to look at the values: [docs/rowstats.md](docs/rowstats.md#quick-look-from-the-command-line).
 
 
 # **6. Statistical Analysis**

@@ -1,0 +1,260 @@
+---
+# Tb+PF MCS tracking of SCREAM output on its native cubed-sphere grid (ne1024pg2, 3.25 km; hourly instantaneous output stream `1hi.INSTANT`):
+# the raw OLR and precipitation are remapped to the 0.1 x 0.1 degree grid (60S-60N) by the remap step of every track job, then tracked.
+# The example of the remap step for model output. Template of config/generate_tbpf_mcstracking_scripts.py (one job per month for remap,
+# idfeature, tracksingle and gettracks, one stitched job for the other steps); run by runscripts/run_mcs_tbpf_unified.py.
+# Docs: docs/tbpf_mcs_workflow.md, section "The remap step" (and its subsection "A new model data set").
+#
+# The thresholds are those of config_mcs_tbpf_e3sm_0p1deg_template.yml and config_mcs_tbpf_imergv7_mcsmip.yml (MCSMIP), so the
+# tracking is the same as for IMERGv7 and E3SM on the same grid. Made from the SCREAMv1 Cess2 runs (2026-12), whose own configs differ
+# only where they had to match an earlier tracking of the same run (calendar: standard, growth_method: bfs, pbc_extended_fraction: 0.25,
+# duration_range: [2, 650]).
+#
+# For another grid or model, change the block `remap` (the SCRIP file of the grid, the file pattern, the variables and their scale
+# factors) and the input keys olr_varname, pcp_varname, pcp_convert_factor, databasename. Make a pilot of a few days first.
+#
+# Placeholders that the generator fills: STARTDATE, ENDDATE (the period of the job), YEAR-MONTH (folder of the month), RAW_DIR (--raw-dir:
+# the raw model files), INPUT_DIR (--input-dir: the remapped files, written by the remap step and read by idfeature), TRACK_DIR (--root-path).
+
+# The MCS definition of the robust (Tb+PF) MCS step: mcsmip or feng21. There is no default: the run stops at the start without it.
+#   mcsmip   MCSMIP / SAAG: PF major axis and duration, maximum rain rate duration, rain volume (keys below)
+#   feng21   Feng et al. (2021): PF area, rain rate, skewness and heavy rain ratio fitted to the duration (see the coefs_pf_* keys below)
+robustmcs_definition: mcsmip
+
+# Processing steps (the generator switches the steps of each job: idfeature, tracksingle, gettracks in the track jobs, the others in the stats job)
+run_remap : True             # parallel (own processes): remap the raw model output of the month to the tracking grid first, see the block `remap` below
+run_idfeature : True         # parallel
+run_tracksingle : True       # parallel
+run_gettracks : True         # serial
+run_trackstats : True        # parallel
+run_identifymcs : True       # serial
+run_matchpf : True           # parallel
+run_robustmcs : True         # serial
+run_mapfeature : True        # parallel
+run_speed : True             # parallel
+# Optional steps after speed. The generator takes them from here (--rainmap on|off, --trackpcp on|off override)
+run_dense_netcdf : True      # stats_format rows: the dense netCDF file of the final statistics, stats/mcs_tracks_final_<dates>.nc (the file the old pipeline wrote; always on by default)
+run_rainmap : True           # monthly maps of the total and the MCS precipitation (stats/monthly/mcs_rainmap_YYYYMM.nc)
+run_trackpcp : False         # precipitation accumulated at every pixel of every MCS over its life (see the trackpcp_* keys below): off
+run_remap_healpix : False
+run_regrid_mask : False
+
+# Output checks and restart (pyflextrkr/step_outputs.py)
+verify_step_outputs: True       # the run stops with exit code 1 if the outputs of a step are not complete
+skip_completed_steps: False     # True: a step whose outputs are complete is not run again (resubmit a failed job without editing the flags)
+
+# Statistics of the MCS steps: rows (Parquet tables, size follows the number of entries) or dense (netCDF files of the old steps)
+stats_format: rows
+# The dense netCDF file of the final statistics (run_dense_netcdf, pyflextrkr/dense_netcdf_driver.py): tracks written at a time (memory of one block) and the
+# [tracks, times] variables to write (null = all)
+dense_netcdf_block_tracks: 4000
+dense_netcdf_variables: null
+
+# Parallel processing set up
+# run_parallel: 1 (local cluster), 2 (Dask scheduler; the generator sets 2 for a stats job on several nodes)
+run_parallel: 1
+nprocesses : 128  # Number of processors to use if run_parallel=1
+dask_tmp_dir: /tmp  # Dask temporary directory if run_parallel=1
+timeout: 3600  # [seconds] Dask timeout limit
+
+# Start/end date and time
+startdate: 'STARTDATE'
+enddate: 'ENDDATE'
+
+# The input of idfeature: the files that the remap step writes (one per hour: scream_0p1deg_2020010100.nc --> databasename + yyyymoddhh)
+time_format: yyyymoddhh
+databasename: scream_0p1deg_
+input_format: netcdf  # zarr or netcdf
+
+# Folder of the remapped files, one sub-folder per month (clouddata_subdir_format)
+clouddata_path: INPUT_DIR/
+clouddata_subdir_format: '%Y%m'
+# Working directory for the tracking data
+root_path: TRACK_DIR/
+# Working sub-directory names: every month has its own folder of cloudid and track files; the stats job links them into one folder
+tracking_path_name: tracking/YEAR-MONTH
+stats_path_name: stats
+pixel_path_name: mcstracking
+
+# Land mask file (the 0.1 degree IMERG land-sea mask: the same grid as the E3SM files)
+landmask_filename: /global/cfs/cdirs/m1867/zfeng/gpm/map_data/IMERG_landmask_180W-180E_60S-60N.nc
+landmask_varname: landseamask
+landmask_x_dimname: lon
+landmask_y_dimname: lat
+landmask_x_coordname: lon
+landmask_y_coordname: lat
+landfrac_thresh: [0, 90]  # Define the range of fraction for land (depends on what value is land the landmask file)
+
+# Remapping of the raw model output to the grid of the tracking (run_remap, pyflextrkr/remap_driver.py; docs/tbpf_mcs_workflow.md, section "The remap step").
+# All the variables must be in the same raw files. The remapped files are the input of idfeature: their folder, names and time format are clouddata_path,
+# clouddata_subdir_format, databasename and time_format above. Before --submit the generator checks that every hour of the campaign is in the raw files
+# once (by hand: python -m pyflextrkr.remap_driver check-input <config of a month>).
+remap:
+  nco_bin: /global/common/software/e3sm/anaconda_envs/e3smu_1_13_0/pm-cpu/pixi_login/.pixi/envs/default/bin   # folder of ncremap, ncks, ESMF_RegridWeightGen (NERSC Perlmutter; null: PYFLEXTRKR_NCO_BIN, then PATH)
+  input_path: RAW_DIR/                                    # folder of the raw files (--raw-dir)
+  input_pattern: "1hi.INSTANT.nhours_x1.%Y-%m-%d-*.nc"   # shell wildcards; %Y %m %d: only the files near the period are opened. Which hours a file has is read from
+                                                          # its time coordinate (SCREAM files hold 00:00-23:00 or 01:00-24:00, depending on the restarts)
+  src_grid_file: /global/cfs/cdirs/e3sm/mapping/grids/ne1024pg2_scrip_20221011.nc   # SCRIP file of the model grid (E3SM grid files: /global/cfs/cdirs/e3sm/mapping/grids/)
+  src_name: ne1024pg2                                     # name of the source grid in the name of the weights file
+  dst_grid_file: /global/cfs/cdirs/m1867/zfeng/gpm/map_data/IMERG_landmask_180W-180E_60S-60N.nc   # the tracking grid: a file with 1-D lat and lon, or a SCRIP file
+  dst_name: imerg_0.1deg_60S-60N                          # name of the tracking grid in the name of the weights file
+  map_dir: /path/to/maps/                                 # folder of the weights map_<src_name>_to_<dst_name>_<method>.nc: used if there, made if not
+                                                          # (the ne1024pg2 weights: 3.7 GB, 48.7 million weights). Share it between runs of one grid
+  default_method: conserve                                # conserve (keep it for fluxes: OLR, precipitation), bilinear, neareststod, nco_con: an algorithm of ncremap -a
+  # The weights of a grid this large need the MPI build of ESMF (the serial one ends with a segmentation fault for ne1024pg2): 64 tasks on one node, 6 min.
+  # Without these two keys the serial ESMF_RegridWeightGen of nco_bin is used, which is enough for ne120 and smaller grids.
+  weight_env_script: /global/common/software/e3sm/anaconda_envs/load_latest_e3sm_unified_pm-cpu.sh
+  weight_command_prefix: srun --overlap -N1 -n 64 -c 2 --cpu-bind=cores
+  variables:                                              # out: name in the remapped files; expr: a raw variable or a sum of them; method: if not the default one
+    - {out: LW_flux_up_at_model_top, expr: LW_flux_up_at_model_top, scale_factor: 0.01, add_offset: 0.0}             # W/m2
+    - {out: precip_total_surf_mass_flux, expr: precip_total_surf_mass_flux, scale_factor: 1.0e-10, add_offset: 0.0}  # m/s (1.0e-10 m/s = 0.00036 mm/h)
+  output_hours: 1                                         # hours per file: 1 (required for months that are stitched); idfeature loads a whole file per worker, 24 is too much for 128 workers at 0.1 degree
+  pack: int32                                             # int32 (8.7 MB per hour here), int16 (needs larger scale factors: 1.0e-10 m/s would end at 12 mm/h) or float32 (21 MB per hour)
+  deflate: 1                                              # compression level
+  workers: auto                                           # processes (auto: from the cores and the memory of the node; one SCREAM day needs about 6 GB)
+  tmp_dir: null                                           # temporary files (null: _tmp_remap in clouddata_path)
+
+# Input dataset structure
+pixel_radius:  10.0  # [km] Spatial resolution of the input data
+area_method: 'latlon'  # 'fixed' (default) or 'latlon' for latitude-dependent grid cell area
+datatimeresolution: 1.0  # [hour] Temporal resolution of the input data
+# Variable names in the input data: OLR (W/m2, converted to Tb) and precipitation (m/s, converted to mm/h)
+olr2tb: True
+olr_varname: LW_flux_up_at_model_top
+pcp_varname: precip_total_surf_mass_flux
+pcp_convert_factor: 3600000.0  # m/s to mm/h (3.6e6: YAML reads 3.6e6, without a sign in the exponent, as a string)
+# Any value other than gpmirimerg: the precipitation is read at the time of the Tb (one time per file), no 30-minute handling
+clouddatasource: model
+time_dimname: time
+x_dimname: lon
+y_dimname: lat
+time_coordname: time
+x_coordname: lon
+y_coordname: lat
+idclouds_hourly: 0  # 0:  No, 1:  Yes (only for the combined Tb + IMERG files with two times per file)
+
+# Specify types of feature being tracked
+# This adds additional feature-specific statistics to be computed
+feature_type: tb_pf
+
+# Cloud identification parameters
+mincoldcorepix:  4  # Minimum number of pixels for the cold core
+smoothwindowdimensions:  10  # Dimension of the Box2DKernel filter on Tb.
+medfiltsize: 5      # Window size to perform medfilt2d to fill missing Tb pixels, must be an odd number
+geolimits: [-60, -360, 60, 360] # [lat_min, lon_min, lat_max, lon_max] 4-element array to subset domain boundaries
+area_thresh:  800  # [km^2] Minimum area to define a cloud
+miss_thresh:  0.4  # Missing data fraction threshold. If missing data exceeds this, the time frame will be omitted (the first hour of a run that starts from rest has no data)
+core_operator: lt   # a cold pixel is a core
+cloudtb_core:  225.0  # [K]
+cloudtb_cold:  241.0  # [K]
+cloudtb_warm:  261.0  # [K]
+cloudtb_cloud:  261.0  # [K]
+absolutetb_threshs: [160, 330]  # K [min, max] absolute Tb range allowed.
+warmanvilexpansion:  0  # Not working yet, set this to 0 for now
+cloudidmethod: label_grow   # Method to identify clouds. Recommend: label_grow, legacy option: futyan3
+growth_method: edt          # edt: Euclidean distance transform growth (bfs: the original algorithm, slower on large domains)
+# Specific parameters to link cloud objects using PF
+linkpf:  1  # Set to 1 to turn on linkpf option; default: 0
+pf_smooth_window:  5  # Smoothing window for identifying PF
+pf_dbz_thresh:  3  # [dBZ] for reflectivity, or [mm/h] for rainrate
+pf_link_area_thresh:  648.0  # [km^2]
+
+# Periodic boundary conditions
+pbc_direction: x    # (options: x, y, both, none)
+# Fraction to extend the domain to label features at the periodic boundary
+pbc_extended_fraction: 0.1    # (range: 0 to 1)
+# Fraction of the domain to wrap feature position
+# If feature center movement between two time steps > max_domain_fraction * domain size,
+# the feature position will be wrapped to the other side of the domain
+pbc_max_domain_fraction: 0.5    # (range: 0 to 1)
+
+# Tracking parameters
+othresh: 0.5  # overlap fraction threshold. Clouds that overlap more than this between times are tracked.
+timegap: 3.1  # [hour] If missing data duration longer than this, tracking restarts
+calendar: noleap  # calendar of the data: SCREAM (like E3SM) has no 29 February, so its files go from 28 February 23:00 to 1 March 00:00 in a leap year (1 h in the model,
+                  # 25 h read as Gregorian dates, which would cut the tracks and fail the gettracks check); standard (or null) = Gregorian calendar (data with a 29 February)
+nmaxlinks: 50  # Maximum number of clouds that any single cloud can be linked to
+maxnclouds:  3000  # Maximum number of clouds in one snapshot
+duration_range: [2, 400] # A vector [minlength,maxlength] to specify the duration range for the tracks
+duration_range_auto_update: True  # Auto-expand max_trackduration if data exceeds duration_range max
+duration_range_round_base: 10     # Round up to nearest multiple of this value when auto-updating
+# Flag to remove short-lived tracks [< min(duration_range)] that are not mergers/splits with other tracks
+# 0:keep all tracks; 1:remove short tracks
+remove_shorttracks: 1
+# Set this flag to 1 to write a dense (2D) trackstats netCDF file (not needed: the MCS steps read the sparse file; huge for a global year)
+trackstats_dense_netcdf: 0
+# Minimum time difference threshold to match track stats with cloudid files
+match_pixel_dt_thresh: 60.0  # seconds
+
+# MCS Tb parameters
+mcs_tb_area_thresh: 40000  # [km^2] Tb area threshold
+mcs_tb_duration_thresh:  4  # [hour] Tb minimum length of a mcs
+mcs_tb_split_duration:  12  # [hour] Tb tracks smaller or equal to this length will be included with the MCS splits from
+mcs_tb_merge_duration:  12  # [hour] Tb tracks smaller or equal to this length will be included with the MCS merges into
+mcs_tb_gap: 1  # [unitless] Allowable temporal gap in Tb data for MCS area threshold
+# MCS PF parameters
+mcs_pf_majoraxis_thresh:  0  # [km] MCS PF major axis length lower limit
+max_pf_majoraxis_thresh:  100000  # [km] MCS PF major axis length upper limit
+mcs_pf_durationthresh:  4  # [hour] PF minimum length of mcs
+mcs_pf_majoraxis_for_lifetime:  20  # [km] Minimum PF size to count PF lifetime
+mcs_pf_gap:  1  # [unitless] Allowable temporal gap in PF data for MCS characteristics
+
+# Specify rain rate parameters
+pf_rr_thres:  2.0  # [mm/hr] Rain rate threshold
+nmaxpf: 3  # Maximum number of precipitation features that can be within a cloud feature
+nmaxcore: 20  # Maximum number of convective cores that can be within a cloud feature
+pcp_thresh:  1.0  # Pixels with hourly precipitation larger than this will be labeled with track number
+heavy_rainrate_thresh:  10.0  # [mm/hr] Heavy rain rate threshold
+# Keys of robustmcs_definition: mcsmip
+mcs_min_rainvol_thresh: 20000   #  [km^2 mm/h] Min rain volumne threshold
+mcs_volrain_duration_thresh: 1.0   # [hour] Min volume rain threshold
+# Keys of robustmcs_definition: feng21 (uncomment them; the values are those fitted to IMERG, config_imerg_mcs_tbpf_example.yml)
+# coefs_pf_area:  [2874.05, 89.825]
+# coefs_pf_rr:  [3.01657, 0.0144461]
+# coefs_pf_skew:  [0.194462, 0.0100072]
+# coefs_pf_heavyratio:  [3.419024, 0.4387090]
+
+# Define tracked feature variable names
+feature_varname: feature_number
+nfeature_varname: nfeatures
+featuresize_varname: npix_feature
+
+# Track statistics output file dimension names
+tracks_dimname: tracks
+times_dimname: times
+pf_dimname: nmaxpf
+fillval: -9999
+# MCS track stats file base names
+mcstbstats_filebase: mcs_tracks_
+mcspfstats_filebase: mcs_tracks_pf_
+mcsrobust_filebase: mcs_tracks_robust_
+pixeltracking_filebase: mcstrack_
+mcsfinal_filebase: mcs_tracks_final_
+
+# Feature movement speed parameters
+lag_for_speed: 1  # lag intervals between tracked features to calculate movement
+track_number_for_speed: pcptracknumber
+track_field_for_speed: precipitation
+min_size_thresh_for_speed: 20 # [km] Min PF major axis length to calculate movement
+max_speed_thresh: 50  # [m/s]
+speed_max_nan_pair_fraction: 0.05  # [fraction 0-1] largest share of the measured feature pairs that may have NO measurable movement before the speed step stops with an error.
+                                   # A pair has none when the track occupies a single row or column of the grid in both pixel files (empty bounding box), or when the largest values of the
+                                   # cross-correlation map are tied (no pixel above its 99.5 % quantile, e.g. a model field that is constant over blocks of pixels): no peak position.
+                                   # Such pairs get NaN movement (like tracks that are too small), are logged and counted (output attributes speed_pairs_without_movement and
+                                   # speed_pairs_measured); a few are a corner case, a large share means the pixel files are inconsistent. 0: stop if any pair has none; 1: never stop.
+                                   # Default (key absent or null): 0.05
+max_speed_for_trajectory_smoothing: 40  # [m/s] Max speed for smoothing lat/lon (only for visualization)
+
+# Precipitation accumulated at every pixel of every MCS over its life: the radar trackpcp step 2 (pyflextrkr/trackpcp_driver.py), off
+# (run_trackpcp). The cloud-shield mask is cloudtracknumber of the pixel files, the precipitation is the precipitation of the same files
+# (trackpcp_data_path: null), at the time of the track step (hourly data, hourly tracks: nearest, one hour).
+trackpcp_steps: [2]                       # only the pixel accumulation (1: statistics in the swath, 3: class maps, are not used here)
+trackpcp_data_path: null                  # null: the precipitation of the pixel-level files of the run
+trackpcp_data_varname: precipitation      # mm/h
+trackpcp_time_match: nearest
+trackpcp_window_sec: 3600                 # [s] a record is the rain rate of one hour: depth = rate x 1 h
+trackpcp_class_varname: null              # no class of the MCS tracks, no convective / stratiform split
+trackpcp_convective_varname: null
+trackpcp_box_km: [30, 50, 90]             # [km] boxes of the local depth / rate metrics: 3, 5 and 9 pixels of 0.1 degree
+trackpcp_accum_thresholds_mm: [25, 50, 100]
+trackpcp_cluster_thresh_mm: 50
