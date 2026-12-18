@@ -20,6 +20,9 @@ Image = pytest.importorskip("PIL.Image")
 import cartopy.crs as ccrs
 from cartopy.geodesic import Geodesic
 
+import matplotlib.pyplot as plt
+import xarray as xr
+
 import viz_synthetic as S
 from pyflextrkr.visualization import mcs_cli, cell_cli, generic_cli, cartesian_cli, mcs_map, cell_map, generic_map
 
@@ -489,3 +492,72 @@ def test_the_map_feature_options_reach_every_map(run, monkeypatch, module, key, 
         assert styles['border'] == dict(color=default, linewidth=0.8, alpha=0.5)
         assert styles['state'] == dict(color=default, linewidth=0.8, alpha=1.0)
         assert styles['river'] == dict(color='blue', linewidth=0.8, alpha=1.0)
+
+
+#-----------------------------------------------------------------------
+def test_var2_levels_set_the_colors_and_the_threshold_of_the_second_field(run):
+    base = SMALL + ['--panels', '1']
+    default = load(run(mcs_cli, 'mcs', base, period=ONE_FRAME)[0])
+    # the levels of the product written out give the same picture
+    same = load(run(mcs_cli, 'mcs', base + ['--var2_levels', '2', '3', '4', '5', '6', '8', '10', '15', '20', '30'], period=ONE_FRAME)[0])
+    assert np.array_equal(default, same)
+    # levels above all values: the first level is the threshold, so the second field is gone from the map
+    above = load(run(mcs_cli, 'mcs', base + ['--var2_levels', '1000', '2000'], period=ONE_FRAME)[0])
+    assert mean_difference(default, above) > 0
+
+
+def _pixel_files_with(data, folder, value):
+    """Copies of the synthetic MCS pixel files whose Tb has a block of `value` in the upper left part of the grid."""
+    configs, _ = data
+    os.makedirs(folder, exist_ok=True)
+    for path in glob.glob(f"{configs['mcs']['pixeltracking_outpath']}*.nc"):
+        with xr.open_dataset(path, decode_times=False) as ds:
+            ds = ds.load()
+        ds['tb'][0, -ds.sizes['y'] // 3:, :ds.sizes['x'] // 3] = value
+        ds.to_netcdf(os.path.join(folder, os.path.basename(path)))
+    return f'{folder}/'
+
+
+@pytest.mark.parametrize('panels', ['1', '2'])
+def test_tb_nan_color(run, data, tmp_path, panels):
+    nan_files = _pixel_files_with(data, str(tmp_path / 'nan'), np.nan)
+    warm_files = _pixel_files_with(data, str(tmp_path / 'warm'), 340.0)      # above the highest Tb level of every product
+    base = SMALL + ['--panels', panels]
+    plot = lambda folder, extra: load(run(mcs_cli, 'mcs', base + ['--pixel_path', folder] + extra, period=ONE_FRAME)[0])
+    unpainted = plot(nan_files, [])
+    colored = plot(nan_files, ['--tb_nan_color', 'lime'])
+    assert count_color(unpainted, (0, 255, 0)) == 0 and count_color(colored, (0, 255, 0)) > 100
+    # 'warm': the pixels without Tb look exactly like pixels warmer than the highest level
+    assert np.array_equal(plot(nan_files, ['--tb_nan_color', 'warm']), plot(warm_files, []))
+    assert mean_difference(unpainted, plot(warm_files, [])) > 0
+
+
+#-----------------------------------------------------------------------
+def test_var2_colors_without_oob_colors_are_the_old_ones():
+    cmap = plt.get_cmap('viridis')
+    same, norm = mcs_map.var2_colors(cmap, [1, 2, 3])
+    assert same is cmap and norm.clip
+    # a color above the top needs a norm that does not clip; the colormap that was passed in is not changed
+    copy, norm = mcs_map.var2_colors(cmap, [1, 2, 3], oob_color_h='lime')
+    assert copy is not cmap and not norm.clip and tuple(copy(norm(5.0))) == (0.0, 1.0, 0.0, 1.0)
+    assert tuple(cmap.get_over()) != (0.0, 1.0, 0.0, 1.0)
+    # with a low color only, values above the last level keep the color of the last interval
+    low, norm = mcs_map.var2_colors(cmap, [1, 2, 3], oob_color_l='lime')
+    assert tuple(low(norm(0.5))) == (0.0, 1.0, 0.0, 1.0) and tuple(low(norm(5.0))) == tuple(low(norm(2.5))) == tuple(cmap(cmap.N - 1))
+
+
+@pytest.mark.parametrize('panels', ['1', '2'])
+def test_oob_colors_of_the_second_field(run, panels):
+    base = SMALL + ['--panels', panels]
+    # the synthetic rain rates are 8 mm/h and more: with the levels 2 and 10 the higher ones are above the last level
+    levels = ['--var2_levels', '2', '10']
+    plain = load(run(mcs_cli, 'mcs', base + levels, period=ONE_FRAME)[0])
+    high = load(run(mcs_cli, 'mcs', base + levels + ['--oob_color_h', 'lime'], period=ONE_FRAME)[0])
+    assert count_color(plain, (0, 255, 0)) == 0 and count_color(high, (0, 255, 0)) > 50
+    # low: nothing below the first level is drawn on the map, so only the lower arrow of the colorbar changes (a small area)
+    above = base + ['--var2_levels', '1000', '2000']
+    without = load(run(mcs_cli, 'mcs', above, period=ONE_FRAME)[0])
+    with_low = load(run(mcs_cli, 'mcs', above + ['--oob_color_l', 'lime'], period=ONE_FRAME)[0])
+    rows, cols = np.nonzero(np.any(without != with_low, axis=2))
+    assert rows.size > 0 and count_color(with_low, (0, 255, 0)) > 0
+    assert rows.max() - rows.min() < 0.15 * without.shape[0] and cols.max() - cols.min() < 0.15 * without.shape[1]

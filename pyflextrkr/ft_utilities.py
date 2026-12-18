@@ -1,5 +1,5 @@
 import numpy as np
-import os, fnmatch, sys, glob
+import os, fnmatch, sys, glob, socket, uuid
 import datetime, calendar, time, cftime
 from pytz import utc
 import yaml
@@ -7,6 +7,21 @@ import xarray as xr
 import pandas as pd
 import logging
 from scipy.sparse import csr_matrix
+
+
+def utc_datetime(seconds):
+    """
+    The UTC datetime of Epoch seconds, also before 1970: datetime.fromtimestamp raises OSError for negative times on Windows (model runs
+    with early years), so the time is added to the epoch instead.
+
+    Args:
+        seconds: float
+            Epoch seconds (UTC), may be negative.
+
+    Returns:
+        time: datetime.datetime (timezone-aware, UTC)
+    """
+    return datetime.datetime(1970, 1, 1, tzinfo=utc) + datetime.timedelta(seconds=float(seconds))
 
 def setup_logging():
     """
@@ -46,6 +61,11 @@ def load_config(config_file, make_dirs=True):
     enddate = config.get("enddate", None)
     # Get start/end date from input files if not specified
     if startdate is None or enddate is None:
+        # The dates cannot be derived from the files of sub-folders (the search below reads one folder only)
+        if config.get("clouddata_subdir_format", None) is not None:
+            raise ValueError(
+                "startdate and enddate must be set in the config when clouddata_subdir_format is set."
+            )
         # Get start/end Epoch time from all input files
         start_basetime, end_basetime = get_start_end_basetime_from_filenames(
             config["clouddata_path"],
@@ -226,12 +246,64 @@ def get_basetime_from_filename(
         files_timestring,
     )
 
+def list_input_subdirs(
+    data_path,
+    subdir_format,
+    start_basetime,
+    end_basetime,
+    pad_days=1,
+):
+    """
+    List the sub-folders of an input data directory that can hold files of a time range.
+
+    Large data sets are often stored in one sub-folder per day (e.g., YYYYMMDD) to keep the number of
+    files per folder small. Only the folders of the days within the time range are looked up, instead of
+    listing every folder of the data set.
+
+    Args:
+        data_path: string
+            Input data directory name.
+        subdir_format: string
+            strftime pattern of the sub-folder name relative to data_path, with a resolution of one day
+            or coarser, e.g., "%Y%m%d" (one folder per day), "%Y/%m/%d" (nested year/month/day folders),
+            "%Y%m" (one folder per month; a folder is listed once).
+        start_basetime: int
+            Start base time (Epoch time).
+        end_basetime: int
+            End base time (Epoch time).
+        pad_days: int (optional, default=1)
+            Number of days added before the start and after the end of the time range. The padding
+            finds a file that is stored in the folder of a neighboring day, at the cost of two more
+            folder reads.
+
+    Returns:
+        folders: list
+            Existing sub-folders (full path with the trailing "/"), in time order, without duplicates.
+            A folder that does not exist (e.g., a day without data) is skipped.
+    """
+    # First and last day (UTC) to look up
+    one_day = datetime.timedelta(days=1)
+    first_day = utc_datetime(start_basetime).date() - pad_days * one_day
+    last_day = utc_datetime(end_basetime).date() + pad_days * one_day
+
+    # Folder name of each day; a pattern coarser than a day gives the same folder for many days
+    folders = []
+    day = first_day
+    while day <= last_day:
+        folder = os.path.join(data_path, day.strftime(subdir_format)) + "/"
+        if folder not in folders and os.path.isdir(folder):
+            folders.append(folder)
+        day += one_day
+    return folders
+
+
 def subset_files_timerange(
     data_path,
     data_basename,
     start_basetime,
     end_basetime,
     time_format="yyyymodd_hhmmss",
+    subdir_format=None,
 ):
     """
     Subset files within given start and end time.
@@ -247,6 +319,10 @@ def subset_files_timerange(
             End base time (Epoch time).
         time_format: string (optional, default="yyyymodd_hhmmss")
             Specify file time format to extract date/time.
+        subdir_format: string (optional, default=None)
+            strftime pattern of the sub-folders of data_path that hold the files, e.g., "%Y%m%d" for one
+            folder per day (see list_input_subdirs). Only the folders of the days within the time range
+            are read. None: the files are directly in data_path.
 
     Returns:
         data_filenames: list
@@ -259,11 +335,28 @@ def subset_files_timerange(
             List of file time string.
     """
     logger = logging.getLogger(__name__)
-    # Get basetime for all files
-    data_filenames, files_basetime, \
-    files_datestring, files_timestring = get_basetime_from_filename(
-        data_path, data_basename, time_format=time_format,
-    )
+    if subdir_format is None:
+        # Get basetime for all files in data_path
+        data_filenames, files_basetime, \
+        files_datestring, files_timestring = get_basetime_from_filename(
+            data_path, data_basename, time_format=time_format,
+        )
+    else:
+        # Get basetime for the files in the sub-folders of the days within the time range
+        data_filenames, files_datestring, files_timestring = [], [], []
+        files_basetime = np.array([], dtype=int)
+        for folder in list_input_subdirs(data_path, subdir_format, start_basetime, end_basetime):
+            folder_info = get_basetime_from_filename(folder, data_basename, time_format=time_format)
+            data_filenames += folder_info[0]
+            files_basetime = np.concatenate((files_basetime, folder_info[1]))
+            files_datestring += folder_info[2]
+            files_timestring += folder_info[3]
+        # Sort by time, so that the order does not depend on the order of the folders
+        order = np.argsort(files_basetime, kind="stable")
+        files_basetime = files_basetime[order]
+        data_filenames = [data_filenames[i] for i in order]
+        files_datestring = [files_datestring[i] for i in order]
+        files_timestring = [files_timestring[i] for i in order]
 
     # Find basetime within the given range
     fidx = np.where((files_basetime >= start_basetime) & (files_basetime <= end_basetime))[0]
@@ -279,6 +372,123 @@ def subset_files_timerange(
         files_datestring,
         files_timestring,
     )
+
+def match_pairs_to_files(basetime, file_basetimes, dt_thresh):
+    """
+    Assign the (track, time) entries of a track statistics array to the pixel/cloudid files they belong to.
+
+    For every file this returns what the drivers used to get with
+        np.where(np.abs(basetime - file_basetime) < dt_thresh)
+    but in one pass over the valid entries instead of one pass over the whole dense [tracks, times] array
+    per file (1.8 s per file for a month of 240,000 tracks x 550 times, 4 hours for 8,900 files).
+
+    Args:
+        basetime: np.array, shape [tracks, times]
+            Base time of each track at each time [seconds], NaN where the track has no data.
+        file_basetimes: array-like, shape [nfiles]
+            Base time of each file [seconds].
+        dt_thresh: float
+            An entry belongs to a file if |basetime - file_basetime| < dt_thresh [seconds]
+            (an entry can belong to several files if dt_thresh is larger than half the file spacing).
+
+    Returns:
+        pairs: list of nfiles tuples (itrack, itime)
+            Index arrays (int64) of the entries of each file, in the order np.where gives:
+            by track, then by time.
+    """
+    valid_track, valid_time = np.nonzero(np.isfinite(basetime))
+    pair_basetime = basetime[valid_track, valid_time]
+    order = np.argsort(pair_basetime, kind="stable")
+    sorted_basetime = pair_basetime[order]
+    file_basetimes = np.asarray(file_basetimes, dtype=float)
+    # entries with  file_basetime - dt_thresh < basetime < file_basetime + dt_thresh
+    first = np.searchsorted(sorted_basetime, file_basetimes - dt_thresh, side="right")
+    last = np.searchsorted(sorted_basetime, file_basetimes + dt_thresh, side="left")
+    pairs = []
+    for ifile in range(len(file_basetimes)):
+        # sorting the positions restores the (track, time) order of np.where
+        idx = np.sort(order[first[ifile]:max(last[ifile], first[ifile])])
+        pairs.append((valid_track[idx], valid_time[idx]))
+    return pairs
+
+
+def data_time_windows(data_basetimes, mode="prior", window_sec=3600.0, tolerance_sec=None):
+    """
+    Time interval of the track times that belong to each data record.
+
+    A data record is valid at time T and represents a period of window_sec:
+        prior   : the period before T, i.e. (T - window_sec, T]     (accumulation ending at T, e.g. MRMS QPE)
+        after   : the period after T, i.e. [T, T + window_sec)       (accumulation starting at T)
+        nearest : [T - tolerance_sec, T + tolerance_sec)             (instantaneous data matched to the nearest track
+                  time; tolerance_sec defaults to window_sec / 2)
+
+    Args:
+        data_basetimes: array-like, shape [n]
+            Valid time of each data record [Epoch seconds].
+        mode: string
+            "prior", "after" or "nearest".
+        window_sec: float
+            Period represented by one data record [seconds].
+        tolerance_sec: float, optional
+            Half width of the "nearest" window [seconds].
+
+    Returns:
+        start, end: np.array, shape [n]
+            Interval bounds [Epoch seconds].
+        closed: string
+            "right" for (start, end], "left" for [start, end).
+    """
+    t = np.asarray(data_basetimes, dtype=float)
+    if mode == "prior":
+        return t - window_sec, t, "right"
+    if mode == "after":
+        return t, t + window_sec, "left"
+    if mode == "nearest":
+        tol = 0.5 * window_sec if tolerance_sec is None else float(tolerance_sec)
+        return t - tol, t + tol, "left"
+    raise ValueError(f"time_match must be 'prior', 'after' or 'nearest', not '{mode}'")
+
+
+def match_pairs_to_windows(basetime, window_start, window_end, closed="right"):
+    """
+    Assign the (track, time) entries of a track statistics array to time windows, in one pass over the valid entries
+    (the generalization of match_pairs_to_files to an interval per data record: e.g. all 5-minute track times of
+    the hour that an hourly accumulation covers).
+
+    Args:
+        basetime: np.array, shape [tracks, times]
+            Base time of each track at each time [seconds], NaN where the track has no data.
+        window_start, window_end: array-like, shape [nwindows]
+            Interval bounds [seconds].
+        closed: string
+            "right": window_start < basetime <= window_end; "left": window_start <= basetime < window_end.
+
+    Returns:
+        pairs: list of nwindows tuples (itrack, itime)
+            Index arrays (int64) of the entries of each window, by track then by time. An entry belongs to
+            more than one window only if the windows overlap.
+    """
+    valid_track, valid_time = np.nonzero(np.isfinite(basetime))
+    pair_basetime = basetime[valid_track, valid_time]
+    order = np.argsort(pair_basetime, kind="stable")
+    sorted_basetime = pair_basetime[order]
+    window_start = np.asarray(window_start, dtype=float)
+    window_end = np.asarray(window_end, dtype=float)
+    if closed not in ("right", "left"):
+        raise ValueError(f"closed must be 'right' or 'left', not {closed!r}")
+    side = "right" if closed == "right" else "left"
+    first = np.searchsorted(sorted_basetime, window_start, side=side)
+    last = np.searchsorted(sorted_basetime, window_end, side=side)
+    pairs = []
+    empty_idx = np.zeros(0, dtype=np.int64)
+    for iwin in range(len(window_start)):
+        if not (np.isfinite(window_start[iwin]) and np.isfinite(window_end[iwin])):
+            pairs.append((empty_idx, empty_idx))
+            continue
+        idx = np.sort(order[first[iwin]:max(last[iwin], first[iwin])])
+        pairs.append((valid_track[idx], valid_time[idx]))
+    return pairs
+
 
 def get_start_end_basetime_from_filenames(
     data_path,
@@ -368,6 +578,89 @@ def get_timestamp_from_filename_single(
         logger.warning(f'File has invalid date/time, will return timestampe as NaN: {filename}')
         file_timestamp = np.nan
     return file_timestamp
+
+########################################################################################################################
+# Calendar of the data: time differences between files
+########################################################################################################################
+# Values of the config key `calendar` and the calendar each one means
+CALENDAR_NAMES = {
+    "standard": "standard", "gregorian": "standard", "proleptic_gregorian": "standard",
+    "noleap": "noleap", "no_leap": "noleap", "365_day": "noleap",
+}
+
+
+def get_calendar(config):
+    """
+    The calendar of the data, from the config key `calendar`.
+
+    The file names and the times of the data are read as dates of the Gregorian calendar (seconds since 1970, `base_time`). A model with
+    a noleap calendar (E3SM) has no 29 February, so in a leap year its files go from 28 February 23:00 to 1 March 00:00, which is 1 hour
+    in the model and 25 hours in the Gregorian calendar. With `calendar: noleap` the tests that decide whether two files are consecutive
+    (tracksingle, gettracks, the step checks, the stitching) use the time in the model calendar (elapsed_seconds). The stored times and file
+    names do not change.
+
+    Args:
+        config: dictionary
+            Loaded config; the key `calendar` is optional.
+
+    Returns:
+        calendar: string
+            'standard' (the key is absent or null: the Gregorian calendar, the behavior before this key) or 'noleap'.
+
+    Raises:
+        ValueError: if the key has another value.
+    """
+    value = config.get("calendar")
+    if value is None:
+        return "standard"
+    name = CALENDAR_NAMES.get(str(value).lower())
+    if name is None:
+        raise ValueError(f"calendar must be one of {sorted(CALENDAR_NAMES)} (or null = standard), not {value!r}")
+    return name
+
+
+def elapsed_seconds(t_new, t_ref, calendar="standard"):
+    """
+    Time between two instants [s] in the calendar of the data.
+
+    Args:
+        t_new, t_ref: float, int or array-like
+            Epoch time [s] of the instants, the Gregorian calendar of the file names (numpy broadcasting applies).
+        calendar: string (default: 'standard')
+            'standard': the difference of the two times. 'noleap': the difference minus the 29 Februaries (86,400 s each)
+            between the two times, so that 28 February 23:00 -> 1 March 00:00 of a leap year is 3,600 s. A value from get_calendar.
+
+    Returns:
+        seconds: float or numpy array of float
+            t_new - t_ref in that calendar (negative if t_new is before t_ref).
+
+    Raises:
+        ValueError: if the calendar is not 'standard' or 'noleap'.
+    """
+    new = np.asarray(t_new, dtype=float)
+    ref = np.asarray(t_ref, dtype=float)
+    if calendar == "standard":
+        return new - ref
+    if calendar != "noleap":
+        raise ValueError(f"calendar must be 'standard' or 'noleap', not {calendar!r}")
+    seconds = new - ref
+    finite = np.isfinite(seconds)
+    if seconds.size == 0 or not np.any(finite):
+        return seconds
+    # The years the two times (finite entries only) fall in; datetime avoids pandas' 1678-2262 ns range limit
+    new_b, ref_b = np.broadcast_arrays(new, ref)
+    t_min = float(min(new_b[finite].min(), ref_b[finite].min()))
+    t_max = float(max(new_b[finite].max(), ref_b[finite].max()))
+    first_year = utc_datetime(t_min).year
+    last_year = utc_datetime(t_max).year
+    for year in range(first_year, last_year + 1):
+        # A leap year: remove the part of its 29 February that lies between the two times
+        if (year % 4 == 0 and year % 100 != 0) or year % 400 == 0:
+            day_start = float(datetime.datetime(year, 2, 29, tzinfo=utc).timestamp())
+            day_end = day_start + 86400.0
+            seconds = seconds - (np.clip(new, day_start, day_end) - np.clip(ref, day_start, day_end))
+    return seconds
+
 
 def convert_to_cftime(datetime, calendar):
     """
@@ -653,22 +946,98 @@ def match_drift_times(
     )
 
 
+def resolve_sparse_max_trackduration(
+        times_idx,
+        max_trackduration,
+        statistics_file,
+        duration_range_auto_update=False,
+        duration_range_round_base=10,
+):
+    """
+    Check the longest track in a sparse trackstats file against max_trackduration.
+
+    Callers normally read max_trackduration from 'duration_range' in the config. The
+    file can hold longer tracks than that: trackstats_driver expands the max duration
+    only in memory (duration_range_auto_update), so a step run on its own, without
+    run_trackstats in the same run, sees the unexpanded config value. Building the
+    sparse/dense arrays from that stale value fails (index exceeds matrix dimension).
+
+    Args:
+        times_idx: np.ndarray
+            Time indices (columns) of the sparse entries in the file.
+        max_trackduration: int
+            Time dimension size requested by the caller (max of 'duration_range').
+        statistics_file: string
+            Sparse trackstats file name (for log messages).
+        duration_range_auto_update: bool
+            If True and the file holds tracks longer than max_trackduration, expand
+            max_trackduration to fit (same rule as trackstats_driver). If False,
+            log a critical message and exit.
+        duration_range_round_base: int
+            Expanded max_trackduration is rounded up to a multiple of this value,
+            so the result matches the size trackstats_driver writes.
+
+    Returns:
+        max_trackduration: int
+            Time dimension size to use; unchanged if the file fits in it.
+    """
+    logger = logging.getLogger(__name__)
+    data_max_trackduration = int(np.max(times_idx)) + 1 if np.size(times_idx) > 0 else 0
+    if data_max_trackduration <= max_trackduration:
+        return max_trackduration
+
+    if duration_range_auto_update:
+        round_base = max(int(duration_range_round_base), 1)
+        new_max = int(np.ceil(data_max_trackduration / round_base) * round_base)
+        logger.warning(
+            f"Max track duration in {statistics_file} ({data_max_trackduration}) exceeds "
+            f"'duration_range' max ({max_trackduration}). Auto-updating max_trackduration: "
+            f"{max_trackduration} -> {new_max} (rounded up to nearest {round_base})."
+        )
+        return new_max
+
+    logger.critical(f"Max track duration in {statistics_file} ({data_max_trackduration}) "
+                    f"exceeds 'duration_range' max ({max_trackduration}) in the config file!")
+    logger.critical(f"This would cause missing statistics in long-lived tracks!")
+    logger.critical(f"Increase 'duration_range' in the config file, or set "
+                    f"'duration_range_auto_update: True' to allow automatic expansion.")
+    logger.critical(f"Tracking will now exit.")
+    sys.exit(1)
+
+
 def load_sparse_trackstats(
         max_trackduration,
         statistics_file,
         times_idx_varname,
         tracks_dimname,
         tracks_idx_varname,
+        duration_range_auto_update=False,
+        duration_range_round_base=10,
 ):
     """
     Load sparse trackstats file and convert to sparse arrays.
 
+    The time dimension of the sparse arrays is sized from max_trackduration, which is
+    checked against the longest track in the file (see resolve_sparse_max_trackduration).
+
     Args:
-        max_trackduration:
-        statistics_file:
-        times_idx_varname:
-        tracks_dimname:
-        tracks_idx_varname:
+        max_trackduration: int
+            Time dimension size from the config (max of 'duration_range').
+        statistics_file: string
+            Sparse trackstats file name.
+        times_idx_varname: string
+            Name of the time index variable in the file.
+        tracks_dimname: string
+            Name of the tracks dimension.
+        tracks_idx_varname: string
+            Name of the track index variable in the file.
+        duration_range_auto_update: bool
+            If True and the file holds tracks longer than max_trackduration, expand
+            max_trackduration to fit (same rule as trackstats_driver). If False,
+            log a critical message and exit.
+        duration_range_round_base: int
+            Expanded max_trackduration is rounded up to a multiple of this value,
+            so the result matches the size trackstats_driver writes.
 
     Returns:
         ds_1d: Xarray Dataset
@@ -677,6 +1046,9 @@ def load_sparse_trackstats(
             Dictionary containing sparse array attributes.
         sparse_dict: dictionary
             Dictionary containing sparse array variables.
+        max_trackduration: int
+            Time dimension size of the sparse arrays; callers must use this value
+            (not the one they passed in) for any arrays built from these.
     """
     # xr.set_options(keep_attrs=True)
     ds_all = xr.open_dataset(statistics_file,
@@ -689,6 +1061,11 @@ def load_sparse_trackstats(
     # Sparse array indices
     tracks_idx = ds_all[tracks_idx_varname].values
     times_idx = ds_all[times_idx_varname].values
+    # Guardrail: longest track in the file vs the size requested by the caller
+    max_trackduration = resolve_sparse_max_trackduration(
+        times_idx, max_trackduration, statistics_file,
+        duration_range_auto_update, duration_range_round_base,
+    )
     row_col_ind = (tracks_idx, times_idx)
     # Sparse array shapes
     shape_2d = (ntracks, max_trackduration)
@@ -708,7 +1085,7 @@ def load_sparse_trackstats(
     ds_1d = ds_all.drop_dims(sparse_dimname)
     ds_all.close()
     # Return max_trackduration as 4th value so callers always use the correct
-    # size even when the file was written with duration_range_auto_update.
+    # size even when the config's duration_range was not updated by trackstats_driver.
     return ds_1d, sparse_attrs_dict, sparse_dict, max_trackduration
 
 
@@ -722,6 +1099,8 @@ def convert_trackstats_sparse2dense(
         times_dimname,
         fillval,
         fillval_f,
+        duration_range_auto_update=False,
+        duration_range_round_base=10,
 ):
     """
     Convert sparse trackstats netCDF file to dense trackstats netCDF file.
@@ -732,7 +1111,8 @@ def convert_trackstats_sparse2dense(
         filename_dense: string
             Filename for dense trackstats netCDF file.
         max_trackduration: int
-            Maximum track duration.
+            Maximum track duration (max of 'duration_range'). Checked against the longest
+            track in the sparse file, see resolve_sparse_max_trackduration.
         tracks_idx_varname: string
             Tracks indices variable name.
         times_idx_varname: string
@@ -745,6 +1125,10 @@ def convert_trackstats_sparse2dense(
             Missing value for int type variables.
         fillval_f: float
             Missing value for float type variables.
+        duration_range_auto_update: bool
+            Expand max_trackduration if the sparse file holds longer tracks (False: exit).
+        duration_range_round_base: int
+            Expanded max_trackduration is rounded up to a multiple of this value.
 
     Returns:
         True.
@@ -762,6 +1146,11 @@ def convert_trackstats_sparse2dense(
     # Sparse array indices
     tracks_idx = ds_all[tracks_idx_varname].values
     times_idx = ds_all[times_idx_varname].values
+    # Guardrail: longest track in the file vs the size requested by the caller
+    max_trackduration = resolve_sparse_max_trackduration(
+        times_idx, max_trackduration, filename_sparse,
+        duration_range_auto_update, duration_range_round_base,
+    )
     row_col_ind = (tracks_idx, times_idx)
     # Sparse array shapes
     shape_2d = (ntracks, max_trackduration)
@@ -822,28 +1211,41 @@ def convert_trackstats_sparse2dense(
 
 def compute_grid_area(lat, lon):
     """
-    Compute the area of each grid cell (in km^2) for a 2D lat/lon grid
-    using great-circle (haversine) distances between grid cell edges.
+    Compute the area of each grid cell (in km^2) for a 2D lat/lon grid.
 
-    Works for both regular and curvilinear 2D lat/lon grids.
+    The cell is the parallelogram spanned by one grid step in x and one grid step in y (see compute_grid_step_vectors), so its area is
+    the cross product of the two step vectors: |x_east * y_north - x_north * y_east|. This holds for any grid with latitude and longitude
+    at each pixel:
+        - regular lat/lon grids: the exact cell area R^2 dlon (sin(lat_north) - sin(lat_south)) to a relative 9e-5 (spacing / 1 degree)^2
+          (2.2e-4 (spacing / 1 degree)^2 at the domain edges), i.e. 9e-7 at 0.1 degree,
+        - curvilinear / projected grids (e.g., Lambert conformal HRRR, WRF), whose x direction is rotated from east,
+        - longitudes that jump at the date line (-180/180) or at 0/360, and latitudes from north to south.
+    Steps come from centered differences of the 3D position on the sphere (one-sided ones at the domain edges), so the area of a pixel
+    is that of the cell between the midpoints to its neighbours.
     Input 1D lat/lon arrays are meshed to 2D internally.
 
     Args:
         lat: np.ndarray
-            Latitude array, either 1D (ny,) or 2D (ny, nx), in degrees.
+            Latitude array, either 1D (ny,) or 2D (ny, nx), in degrees. Missing values (NaN) give a NaN area at that pixel and at its
+            neighbours (up to two pixels away at the domain edges).
         lon: np.ndarray
-            Longitude array, either 1D (nx,) or 2D (ny, nx), in degrees.
+            Longitude array, either 1D (nx,) or 2D (ny, nx), in degrees, any convention (-180 to 180 or 0 to 360).
 
     Returns:
         grid_area: np.ndarray
-            2D array (ny, nx) of grid cell areas in km^2.
+            2D array (ny, nx) of grid cell areas in km^2 (float64). A grid with a single row (column) has no grid step in y (x): it is
+            given a cell height of 1 degree of latitude (width of 1 degree of longitude), as before.
     """
-    R_earth = 6371.0  # Earth radius in km
+    R_earth = 6371.0  # Earth radius in km (the one of compute_grid_step_vectors)
 
-    # Ensure 2D arrays
+    # Ensure 2D float64 arrays (float32 coordinates would lose precision in the small differences of positions)
+    lat = np.asarray(lat, dtype=np.float64)
+    lon = np.asarray(lon, dtype=np.float64)
     if lat.ndim == 1 and lon.ndim == 1:
         lon2d, lat2d = np.meshgrid(lon, lat)
     elif lat.ndim == 2 and lon.ndim == 2:
+        if lat.shape != lon.shape:
+            raise ValueError(f"2D lat and lon must have the same shape. Got lat {lat.shape}, lon {lon.shape}")
         lat2d = lat
         lon2d = lon
     else:
@@ -851,56 +1253,24 @@ def compute_grid_area(lat, lon):
             f"lat and lon must both be 1D or both be 2D. "
             f"Got lat.ndim={lat.ndim}, lon.ndim={lon.ndim}"
         )
-
     ny, nx = lat2d.shape
 
-    # Compute cell edge coordinates as midpoints between grid centers
-    # For interior edges, use midpoints; for boundary edges, extrapolate
-    # Latitude edges: shape (ny+1, nx)
-    lat_edges_y = np.empty((ny + 1, nx), dtype=np.float64)
-    if ny > 1:
-        lat_edges_y[1:-1, :] = 0.5 * (lat2d[:-1, :] + lat2d[1:, :])
-        lat_edges_y[0, :] = lat2d[0, :] - 0.5 * (lat2d[1, :] - lat2d[0, :])
-        lat_edges_y[-1, :] = lat2d[-1, :] + 0.5 * (lat2d[-1, :] - lat2d[-2, :])
-    else:
-        # Single row: assume symmetric half-cell around center
-        # Use a default ~1 degree half-width if only 1 row
-        half_dlat = 0.5 if nx == 1 else 0.5
-        lat_edges_y[0, :] = lat2d[0, :] - half_dlat
-        lat_edges_y[1, :] = lat2d[0, :] + half_dlat
+    # Distance (km) east and north of one grid step in x and in y at every pixel: (4, ny, nx) = x_east, x_north, y_east, y_north
+    x_east, x_north, y_east, y_north = compute_grid_step_vectors(lat2d, lon2d)
 
-    # Longitude edges: shape (ny, nx+1)
-    lon_edges_x = np.empty((ny, nx + 1), dtype=np.float64)
-    if nx > 1:
-        lon_edges_x[:, 1:-1] = 0.5 * (lon2d[:, :-1] + lon2d[:, 1:])
-        lon_edges_x[:, 0] = lon2d[:, 0] - 0.5 * (lon2d[:, 1] - lon2d[:, 0])
-        lon_edges_x[:, -1] = lon2d[:, -1] + 0.5 * (lon2d[:, -1] - lon2d[:, -2])
-    else:
-        # Single column: assume symmetric half-cell around center
-        half_dlon = 0.5
-        lon_edges_x[:, 0] = lon2d[:, 0] - half_dlon
-        lon_edges_x[:, 1] = lon2d[:, 0] + half_dlon
+    # Fallback for a single row or column (no grid step there): a cell of 1 degree along that direction, as the previous method did
+    if ny < 2:
+        # Due north step of 1 degree of latitude
+        y_east = np.zeros_like(lat2d)
+        y_north = np.full_like(lat2d, R_earth * np.deg2rad(1.0))
+    if nx < 2:
+        # Due east step of 1 degree of longitude: great-circle distance between the two edges at the pixel latitude
+        half_chord = np.cos(np.deg2rad(lat2d)) * np.sin(np.deg2rad(0.5))
+        x_east = R_earth * 2.0 * np.arcsin(np.minimum(half_chord, 1.0))
+        x_north = np.zeros_like(lat2d)
 
-    # Compute dy (north-south distance) using haversine between top/bottom edges
-    # at the cell center longitude
-    # dy[j, i] = distance from (lat_edges_y[j], lon[j,i]) to (lat_edges_y[j+1], lon[j,i])
-    lat_s = np.deg2rad(lat_edges_y[:-1, :])  # (ny, nx)
-    lat_n = np.deg2rad(lat_edges_y[1:, :])    # (ny, nx)
-    dlat = lat_n - lat_s
-    dy = R_earth * np.abs(dlat)  # For pure N-S displacement, haversine simplifies
-
-    # Compute dx (east-west distance) using haversine between left/right edges
-    # at the cell center latitude
-    # dx[j, i] = distance from (lat[j,i], lon_edges_x[j,i]) to (lat[j,i], lon_edges_x[j,i+1])
-    lat_c = np.deg2rad(lat2d)  # (ny, nx)
-    lon_w = np.deg2rad(lon_edges_x[:, :-1])  # (ny, nx)
-    lon_e = np.deg2rad(lon_edges_x[:, 1:])    # (ny, nx)
-    dlon = lon_e - lon_w
-    # Haversine for pure E-W displacement: a = cos(lat)^2 * sin(dlon/2)^2
-    a = np.cos(lat_c) ** 2 * np.sin(dlon / 2.0) ** 2
-    dx = R_earth * 2.0 * np.arctan2(np.sqrt(a), np.sqrt(1.0 - a))
-
-    grid_area = dx * dy
+    # Area of the parallelogram spanned by the two step vectors (absolute value: grids may run north to south or east to west)
+    grid_area = np.abs(x_east * y_north - x_north * y_east)
     return grid_area
 
 
@@ -936,7 +1306,7 @@ def save_grid_area(grid_area, lat2d, lon2d, filepath):
             ),
             "latitude": (
                 ["lat", "lon"],
-                lat2d.astype(np.float32),
+                np.asarray(lat2d, dtype=np.float64),
                 {
                     "long_name": "Latitude",
                     "units": "degrees_north",
@@ -944,7 +1314,7 @@ def save_grid_area(grid_area, lat2d, lon2d, filepath):
             ),
             "longitude": (
                 ["lat", "lon"],
-                lon2d.astype(np.float32),
+                np.asarray(lon2d, dtype=np.float64),
                 {
                     "long_name": "Longitude",
                     "units": "degrees_east",
@@ -963,8 +1333,21 @@ def save_grid_area(grid_area, lat2d, lon2d, filepath):
     # Set encoding/compression for all variables
     comp = dict(zlib=True)
     encoding = {var: comp for var in ds.data_vars}
-    os.makedirs(os.path.dirname(filepath), exist_ok=True)
-    ds.to_netcdf(path=filepath, mode="w", format="NETCDF4", encoding=encoding)
+    parent = os.path.dirname(filepath)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    # Write a unique temp file for this process/node and move it into place atomically (os.replace)
+    tmp_path = f"{filepath}.tmp.{socket.gethostname()}.{os.getpid()}.{uuid.uuid4().hex[:8]}"
+    try:
+        ds.to_netcdf(path=tmp_path, mode="w", format="NETCDF4", encoding=encoding)
+        os.replace(tmp_path, filepath)
+    except Exception:
+        if os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+        raise
     logger.info(f"Grid area file saved: {filepath}")
     return filepath
 
@@ -985,6 +1368,70 @@ def load_grid_area(filepath):
     grid_area = ds["grid_area"].values
     ds.close()
     return grid_area
+
+
+def load_grid_latlon(filepath):
+    """
+    Load the 2D latitude and longitude of the tracking domain from the grid area file (see save_grid_area).
+
+    Args:
+        filepath: str
+            Path to the grid area netCDF file.
+
+    Returns:
+        lat2d: np.ndarray
+            2D latitude array (ny, nx) in degrees.
+        lon2d: np.ndarray
+            2D longitude array (ny, nx) in degrees.
+    """
+    with xr.open_dataset(filepath) as ds:
+        lat2d = ds["latitude"].values.astype(np.float64)
+        lon2d = ds["longitude"].values.astype(np.float64)
+    return lat2d, lon2d
+
+
+def compute_grid_step_vectors(lat2d, lon2d):
+    """
+    Distance towards the east and north (in km) that corresponds to one grid step in x and one grid step in y, at every pixel.
+
+    Works for any grid with latitude and longitude at each pixel: regular lat/lon, curvilinear / projected (the x direction is not due
+    east there), latitudes from north to south, and longitudes that jump at the date line or at 0/360. The derivatives of the 3D
+    position on the sphere are used, not the derivatives of latitude and longitude, so a longitude jump has no effect.
+
+    On a regular lat/lon grid the result is x_east = R cos(lat) dlon, y_north = R dlat, x_north = y_east = 0.
+    The displacement of (x, y) grid steps is east = x * x_east + y * y_east, north = x * x_north + y * y_north.
+
+    Args:
+        lat2d: np.ndarray
+            2D latitude array (ny, nx) in degrees. Missing values (NaN) give NaN at that pixel and its neighbours.
+        lon2d: np.ndarray
+            2D longitude array (ny, nx) in degrees, any convention (-180 to 180 or 0 to 360).
+
+    Returns:
+        vectors: np.ndarray
+            Array (4, ny, nx) in km per grid step: x_east, x_north, y_east, y_north. A direction with a single row or column
+            has no grid step, its two components are NaN.
+    """
+    R_earth = 6371.0  # Earth radius in km (the one of compute_grid_area)
+    lat = np.deg2rad(np.asarray(lat2d, dtype=np.float64))
+    lon = np.deg2rad(np.asarray(lon2d, dtype=np.float64))
+    sin_lat, cos_lat, sin_lon, cos_lon = np.sin(lat), np.cos(lat), np.sin(lon), np.cos(lon)
+
+    # Position of every pixel as a unit vector from the center of the Earth
+    position = np.stack([cos_lat * cos_lon, cos_lat * sin_lon, sin_lat])
+
+    vectors = np.full((4,) + lat.shape, np.nan)
+    # Loop over the two grid directions: x (last axis) and y (first axis of the grid)
+    for first, axis in ((0, 2), (2, 1)):
+        npoints = position.shape[axis]
+        if npoints < 2:
+            continue
+        # Change of the position per grid step: centered differences, one-sided ones at the domain edges (second order if possible)
+        step = R_earth * np.gradient(position, axis=axis, edge_order=2 if npoints > 2 else 1)
+        # Project it on the local east and north directions of the pixel
+        vectors[first] = -sin_lon * step[0] + cos_lon * step[1]
+        vectors[first + 1] = -sin_lat * cos_lon * step[0] - sin_lat * sin_lon * step[1] + cos_lat * step[2]
+    return vectors
 
 
 def get_pixel_area(config, latitude=None, longitude=None):
@@ -1097,6 +1544,105 @@ def get_mean_pixel_length(pixel_area, feature_mask_indices=None):
         else:
             mean_area = np.nanmean(pixel_area)
         return np.sqrt(mean_area)
+
+
+def local_min_npix(label_map, pixel_area, min_area, rounding="ceil"):
+    """
+    Minimum number of pixels of each labeled feature for a minimum area [km^2], from the mean pixel area of that feature.
+
+    On a grid with one pixel area A, the identification steps convert a minimum area to a minimum number of pixels once,
+    e.g. ceil(min_area / A) (PFs of matchtbpf/matchtbradar) or int(min_area / A) (Steiner cores and cells), and compare
+    the pixel count of each feature with it. With a 2D pixel area (area_method 'latlon') this function does the same
+    conversion per feature with the mean pixel area of the feature's own pixels instead of one area for the domain or
+    the box, so the threshold follows the latitude of the feature. With a uniform pixel area it gives the one-area value.
+
+    Args:
+        label_map: np.ndarray (2D int)
+            Labeled features, 0 = background. Labels need not be contiguous; NaN or negative values count as background.
+        pixel_area: np.ndarray (2D float)
+            Pixel area [km^2], same shape as label_map. NaN pixels are left out of the mean of a feature.
+        min_area: float
+            Minimum area of a feature [km^2].
+        rounding: str, default="ceil"
+            Conversion of min_area / mean pixel area to pixels: "ceil" (np.ceil) or "floor" (int truncation, as int()).
+
+    Returns:
+        min_npix: np.ndarray (1D int, length label_map.max() + 1)
+            Minimum number of pixels of each label (index = label; index 0, the background, is 0).
+        npix: np.ndarray (1D int, length label_map.max() + 1)
+            Number of pixels of each label (index = label).
+    """
+    # Integer labels with NaN/negative values as background (0), for bincount
+    lab = np.nan_to_num(np.asarray(label_map, dtype=float), nan=0.0)
+    lab = np.where(lab > 0, lab, 0).astype(np.int64).ravel()
+    nlab = int(lab.max()) if lab.size else 0
+
+    # Pixel count and finite-area sum of each label in one pass each
+    area = np.asarray(pixel_area, dtype=np.float64).ravel()
+    finite = np.isfinite(area)
+    npix = np.bincount(lab, minlength=nlab + 1)
+    nfin = np.bincount(lab, weights=finite.astype(np.float64), minlength=nlab + 1)
+    area_sum = np.bincount(lab, weights=np.where(finite, area, 0.0), minlength=nlab + 1)
+
+    # Mean pixel area of each label; a label with no finite area falls back to the mean area of the whole map
+    with np.errstate(invalid="ignore", divide="ignore"):
+        mean_area = area_sum / nfin
+    mean_area[nfin == 0] = np.nanmean(area) if finite.any() else np.nan
+
+    # Convert the minimum area to pixels with the label's own mean pixel area
+    with np.errstate(invalid="ignore", divide="ignore"):
+        ratio = min_area / mean_area
+    if rounding == "ceil":
+        min_npix = np.ceil(ratio)
+    elif rounding == "floor":
+        min_npix = np.trunc(ratio)
+    else:
+        raise ValueError(f"rounding must be 'ceil' or 'floor', got {rounding!r}")
+    # 2^62 is exact in float64 (unlike INT64_MAX = 2^63 - 1 which rounds up to 2^63 and overflows int64 on x86_64)
+    max_safe_int = 1 << 62
+    min_npix = np.nan_to_num(min_npix, nan=0.0, posinf=float(max_safe_int), neginf=0.0)
+    min_npix = np.clip(min_npix, 0.0, float(max_safe_int)).astype(np.int64)
+    min_npix[0] = 0
+    return min_npix, npix
+
+
+def remove_features_below_local_min(label_map, pixel_area, min_area, rounding="ceil", strict=True):
+    """
+    Set to 0 the labeled features that are smaller than a minimum area converted to pixels per feature (local_min_npix).
+
+    Reproduces the pixel-count tests of the identification steps with the mean pixel area of each feature: with
+    strict=True a feature is kept when npix > min_npix (the test of ftfunctions.sort_renumber), with strict=False when
+    npix >= min_npix (the test of steiner_func.remove_small_regions).
+
+    Args:
+        label_map: np.ndarray (2D int)
+            Labeled features, 0 = background. Not changed.
+        pixel_area: np.ndarray (2D float)
+            Pixel area [km^2], same shape as label_map.
+        min_area: float
+            Minimum area of a feature [km^2].
+        rounding: str, default="ceil"
+            "ceil" or "floor", see local_min_npix.
+        strict: bool, default=True
+            True: keep npix > min_npix. False: keep npix >= min_npix.
+
+    Returns:
+        out: np.ndarray
+            Copy of label_map with the small features set to 0 (same dtype).
+    """
+    # Minimum pixel count and pixel count of every label
+    min_npix, npix = local_min_npix(label_map, pixel_area, min_area, rounding=rounding)
+
+    # Labels that fail the test (the background, label 0, is never removed)
+    small = (npix <= min_npix) if strict else (npix < min_npix)
+    small[0] = False
+
+    # Zero the pixels of the small labels (lookup table indexed by the label value)
+    out = np.array(label_map, copy=True)
+    lab = np.nan_to_num(np.asarray(label_map, dtype=float), nan=0.0)
+    lab = np.where(lab > 0, lab, 0).astype(np.int64)
+    out[small[lab]] = 0
+    return out
 
 
 def precompute_grid_area(config, first_file=None):
