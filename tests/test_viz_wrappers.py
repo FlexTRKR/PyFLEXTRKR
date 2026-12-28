@@ -178,6 +178,18 @@ def test_example_wrappers_give_their_maps(monkeypatch, tmp_path):
         assert module.gif_width is None and module.start_date < module.end_date          # the mp4 only: a GIF is opt-in (--set gif_width=...)
 
 
+def test_mcs_idc_example_gives_the_us_map_with_both_classes(monkeypatch, tmp_path):
+    module = load_wrapper('plot_mcs-idc_tracks')
+    assert not [k for k in wrapper_common.parameters_of(vars(module)) if k not in mcs_animation.DEFAULTS]
+    assert module.fig_root is None and not module.config_file.startswith(('/global', '/pscratch'))
+    args = mcs_cli.parse_cmd_args(run_mcs_wrapper('plot_mcs-idc_tracks', monkeypatch, tmp_path, ['config_file=c.yml', 'pixel_path=/p', 'trackstats_file=/s.nc']))
+    assert (args['product'], args['panels'], args['layout'], args['var2_varname']) == ('tbze', 2, 'left_right', 'reflectivity_lowlevel')
+    assert args['projection'] == 'LambertConformal' and args['extent_xy'] == [-2270., 2395., -1435., 1468.] and args['extent'] is None
+    assert (args['perim_width'], args['track_smooth'], args['track_halo_text_only'], args['show_pfdiam']) == (6, 0, 1, 0)
+    assert (args['show_idc'], args['idc_perim_color'], args['idc_track_color'], args['legend_loc']) == (1, 'gold', 'darkorange', 'lower left')
+    assert (args['config_file'], args['pixeltracking_path'], args['trackstats_file']) == ('c.yml', '/p', '/s.nc')
+
+
 def test_mp4_and_gif_steps(monkeypatch, tmp_path):
     """make_mp4 gets the PNG files of the period and the settings, make_gif the mp4 and the GIF settings (ffmpeg is replaced)."""
     module = load_wrapper('make_mcs_animation_imerg_1panel')

@@ -96,6 +96,20 @@ def parse_cmd_args(argv=None, legacy_name=None):
     parser.add_argument("--cbar_spacing", type=float, default=None,
                         help="1 panel with 2 colorbars: the gap between them as a fraction of the map width (default 5/70, "
                              "widened if the text of the first colorbar needs more room)")
+    parser.add_argument("--extent_xy", type=float, nargs=4, default=None, metavar=('XMIN', 'XMAX', 'YMIN', 'YMAX'),
+                        help="map domain as a rectangle in the coordinates of --projection [km] (not PlateCarree, not with --extent; "
+                             "default: the domain of the data)")
+    parser.add_argument("--track_halo_text_only", type=int, default=0,
+                        help="the halo (--track_halo_color) is around the track numbers only, not the paths and symbols (0:no, 1:yes)")
+    # Isolated deep convection (IDC) of an MCS-IDC run
+    parser.add_argument("--show_idc", type=int, default=1,
+                        help="draw the isolated deep convection (IDC) as thin lines (0:no, 1:yes); only for a run with track_idc: True in the config")
+    parser.add_argument("--idc_perim_width", type=int, default=1, help="IDC outline width in pixels (default: 1, the thinnest)")
+    parser.add_argument("--idc_perim_color", default='k', help="color of the IDC outlines")
+    parser.add_argument("--idc_perim_alpha", type=float, default=1.0, help="transparency of the IDC outlines")
+    parser.add_argument("--idc_track_color", default='k', help="color of the IDC track paths")
+    parser.add_argument("--idc_track_lw", type=float, default=0.4, help="line width of the IDC track paths [points]")
+    parser.add_argument("--idc_track_ls", default='-', help="line style of the IDC track paths")
     if legacy_name is not None:
         # Defaults of the old script that is being replaced
         parser.set_defaults(**legacy.defaults(legacy_name))
@@ -106,6 +120,8 @@ def parse_cmd_args(argv=None, legacy_name=None):
         parser.error("--var2_levels needs 2 or more increasing values")
     if args.tb_nan_color is not None and args.tb_nan_color != 'warm' and not is_color_like(args.tb_nan_color):
         parser.error(f"--tb_nan_color {args.tb_nan_color!r} is neither a color nor 'warm'")
+    if args.extent_xy is not None and (args.extent is not None or projection_key(args.projection) == 'platecarree'):
+        parser.error("--extent_xy is for a --projection other than PlateCarree and without --extent")
     for name in ('oob_color_l', 'oob_color_h'):
         color = getattr(args, name)
         if color is not None and not is_color_like(color):
@@ -356,6 +372,14 @@ def main(argv=None, legacy_name=None):
         'show_legend': bool(args_dict.get('show_legend')),
         'legend_loc': args_dict.get('legend_loc'),
         'show_pfdiam': bool(args_dict.get('show_pfdiam')),
+        'track_halo_text_only': bool(args_dict.get('track_halo_text_only')),
+        'show_idc': bool(args_dict.get('show_idc')),
+        'idc_perim_width': args_dict.get('idc_perim_width'),
+        'idc_perim_color': args_dict.get('idc_perim_color'),
+        'idc_perim_alpha': args_dict.get('idc_perim_alpha'),
+        'idc_track_color': args_dict.get('idc_track_color'),
+        'idc_track_linewidth': args_dict.get('idc_track_lw'),
+        'idc_track_linestyle': args_dict.get('idc_track_ls'),
     })
     # Options of the command line replace the defaults
     for option, key in [('dpi', 'dpi'), ('fontsize', 'fontsize'),
@@ -428,6 +452,11 @@ def main(argv=None, legacy_name=None):
         n_workers = config["nprocesses"]
     pixel_radius = config.get("pixel_radius")
 
+    # MCS-IDC run: the MCS and the IDC are told apart, one color for each MCS, the legend above the coastlines
+    track_idc = bool(config.get("track_idc", False))
+    if track_idc:
+        plot_info.update({'tn_norm': 'boundary', 'cb_minorticks_off': True, 'legend_on_top': True})
+
     # Output figure directory
     if out_dir is None:
         figdir = f'{pixeltracking_path}quicklooks_trackpaths/'
@@ -470,6 +499,10 @@ def main(argv=None, legacy_name=None):
             data_lon, data_lat = ds0['longitude'].values, ds0['latitude'].values
         extent_xy, aspect_yx = auto_map_domain(map_extent, projection, map_info['central_longitude'], map_info['central_latitude'],
                                                map_info['standard_parallels'], lat_range, data_lon, data_lat)
+        # A domain in the coordinates of the projection [km] replaces that of the data
+        if args_dict.get('extent_xy') is not None:
+            extent_xy = [v * 1e3 for v in args_dict['extent_xy']]
+            aspect_yx = (extent_xy[3] - extent_xy[2]) / (extent_xy[1] - extent_xy[0])
         if extent_xy is not None:
             map_info['map_extent_xy'] = extent_xy
     if figsize is None:
@@ -483,9 +516,9 @@ def main(argv=None, legacy_name=None):
         plot_info['margins_in'] = margins_in
     print(f'Figure size (width, height) in inches: {figsize}')
 
-    # Get track stats data
-    track_dict = get_mcs_track_stats(trackstats_file, start_datetime_4stats, end_datetime, dt_thres,
-                                     use_smooth=bool(args_dict.get('track_smooth', 1)))
+    # Get track stats data (an MCS-IDC run: the tracks that are alive in the period, no lookback)
+    track_dict = get_mcs_track_stats(trackstats_file, start_datetime if track_idc else start_datetime_4stats, end_datetime, dt_thres,
+                                     use_smooth=bool(args_dict.get('track_smooth', 1)), track_idc=track_idc)
 
     # Serial option (run_parallel=0) or parallel option (run_parallel=1)
     run_frames(mcs_map.work_for_time_loop, datafiles, track_dict, map_info, plot_info, config,

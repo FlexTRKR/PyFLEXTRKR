@@ -30,8 +30,7 @@ def get_idl_mcsidc_track_stats(trackstats_file, start_datetime, end_datetime, dt
 
     Args:
         trackstats_file: string
-            IDL FLEXTRKR track statistics file (robust_mcs_tracks_*.nc), or the row tables of PyFLEXTRKR (a folder *.rows, see
-            get_pyflextrkr_mcsidc_track_stats).
+            IDL FLEXTRKR track statistics file (robust_mcs_tracks_*.nc).
         start_datetime: string
             First time of the period, e.g. '2025-05-18T00:00:00'.
         end_datetime: string
@@ -51,8 +50,6 @@ def get_idl_mcsidc_track_stats(trackstats_file, start_datetime, end_datetime, dt
                 bt_first, bt_last: (ntracks,) time of the first and last step
                 dt_thres, time_res: as the arguments / the file attribute time_resolution_hour [hour]
     """
-    if trackstats_file.rstrip('/').endswith('.rows'):
-        return get_pyflextrkr_mcsidc_track_stats(trackstats_file, start_datetime, end_datetime, dt_thres, classes)
     stime = np.datetime64(start_datetime)
     etime = np.datetime64(end_datetime)
 
@@ -89,56 +86,5 @@ def get_idl_mcsidc_track_stats(trackstats_file, start_datetime, end_datetime, dt
             'bt_last': bt_last[idx],
             'dt_thres': dt_thres,
             'time_res': time_res,
-        }
-    return track_dict
-
-#-----------------------------------------------------------------------
-def get_pyflextrkr_mcsidc_track_stats(rows_folder, start_datetime, end_datetime, dt_thres, classes=('mcs', 'idc')):
-    """
-    The MCS and IDC tracks of a PyFLEXTRKR run (row tables, stats_format: rows, track_idc: True) that are alive at some time of the
-    period, as get_idl_mcsidc_track_stats returns them, so that both data sets are drawn by the same code.
-
-    Args:
-        rows_folder: string
-            Folder of the row tables (mcs_tracks_final_*.rows).
-        start_datetime, end_datetime: string
-            First and last time of the period.
-        dt_thres: datetime.timedelta
-            A track that ended longer than this before a frame is not drawn in that frame.
-        classes: tuple of string, optional
-            The classes to read, 'mcs' and / or 'idc' (default both).
-
-    Returns:
-        track_dict: dictionary
-            See get_idl_mcsidc_track_stats.
-    """
-    from pyflextrkr.rowstats import RowStats
-    rs = RowStats.open(rows_folder)
-    tables = rs.tables(variables=['base_time', 'meanlon', 'meanlat'], index_columns=True, fragments=False)
-    offsets, duration = np.asarray(rs.offsets), np.asarray(rs.duration)
-    base_time = np.asarray(tables.entries['base_time'], dtype=float)
-    track_class = np.asarray(tables.tracks['track_type'])
-    start, end = (np.datetime64(t).astype('datetime64[s]').astype(float) for t in (start_datetime, end_datetime))
-    # First and last time of every track
-    first, last = base_time[offsets[:-1]], base_time[offsets[1:] - 1]
-    overlap = (duration > 0) & (first <= end) & (last >= start)
-
-    track_dict = {}
-    # Loop over the classes: the rows of the selected tracks as [track, step] arrays
-    for name, code in CLASS_CODES.items():
-        idx = np.flatnonzero(overlap & (track_class == code)) if name in classes else np.array([], dtype=int)
-        print(f'Number of {name.upper()} tracks within input period: {len(idx)}')
-        width = int(duration[idx].max()) if len(idx) else 1
-        step = np.arange(width)
-        valid = step[None, :] < duration[idx][:, None]
-        position = np.where(valid, offsets[idx][:, None] + step[None, :], 0)
-        field = lambda column: np.where(valid, np.asarray(tables.entries[column], dtype=float)[position], np.nan)
-        as_time = lambda seconds: np.where(np.isfinite(seconds), np.nan_to_num(seconds).astype('datetime64[s]'),
-                                           np.datetime64('NaT')).astype('datetime64[ns]')
-        track_dict[name] = {
-            'ntracks': len(idx), 'tracknumbers': idx + 1,
-            'bt': as_time(field('base_time')), 'lon': field('meanlon'), 'lat': field('meanlat'),
-            'bt_first': as_time(first[idx]), 'bt_last': as_time(last[idx]),
-            'dt_thres': dt_thres, 'time_res': float(rs.meta.get('global_attrs', {}).get('time_resolution_hour', 1.0)),
         }
     return track_dict

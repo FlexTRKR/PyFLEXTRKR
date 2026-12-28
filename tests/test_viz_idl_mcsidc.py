@@ -284,6 +284,12 @@ def test_mask_levels_give_every_mcs_its_own_color():
     assert len({int(norm(n)) for n in (19194, 19330, 19442, 19815)}) == 4
 
 
+def test_more_mcs_than_colors_of_the_colormap(data, tmp_path, monkeypatch):
+    """A long period can have more than 256 MCS (the number of colors of the colormap): the map is drawn all the same."""
+    monkeypatch.setattr(idl_mcsidc_map, 'mask_levels', lambda tracknumbers: np.arange(0.5, 401.5))
+    assert len(run_cli(data, tmp_path / 'many')) == len(TIMES)
+
+
 def test_default_look_is_the_tb_pf_look_of_pyflextrkr(data, tmp_path, monkeypatch):
     """magenta MCS outline, purple track paths, MCS masks shaded with cet_g_bw_minc_minl (70 %), one color level per MCS track."""
     seen = {}
