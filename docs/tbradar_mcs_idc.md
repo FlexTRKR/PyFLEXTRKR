@@ -547,31 +547,51 @@ Feng et al. (2019) smooth the 2-km reflectivity in linear units before the 28-dB
 
 ## Performance
 
-**Run a year as one job on one node** (`--layout single` of the [campaign generator](#many-months-a-campaign); its default is `split`). It is simpler (one job, one wait in the queue, no stitching of months), costs 28 % fewer node-hours than a split campaign, and tracks a year in 1.1-1.5 hours. The split campaign is 2.6 times faster in compute time, but it needs 13 jobs, and the time to the result is mostly the wait in the queue.
+**Run a year as one job.** One job needs one wait in the queue and no stitching of months, and costs fewer node-hours than a split campaign.
 
-![Node-hours of each step, split campaign against one job per year](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/perf_tbpf_mcs_idc_layouts_compare_steps.png)
+- **On one node** (`--layout single` of the [campaign generator](#many-months-a-campaign), or the [year jobs](#one-job-per-year-three-radar-data-sets)): the fewest node-hours. A year takes 1.1-1.5 hours; with the current code and the 120 MB radar files of MRMS it took 2 hours.
+- **On two nodes** (`--nodes 2` of the year jobs, the 2002-2026 production): 1.8-1.9 times faster for 3-10 % more node-hours, with identical results. A year takes 38-47 minutes.
+- **A split campaign** (`--layout split`, the default of the campaign generator) is the fastest in compute time (27 minutes), but it needs 13 jobs, and the time to the result is mostly the wait in the queue.
 
-*Figure 1. Node-hours of each step: the 2021 campaign, the same year and input in one job, and the production years in one job each (dots: the median year, whiskers: the range). The bold factor is the node-hours of the campaign divided by those of the one job of the same input. Right: the node-hours of a year.*
+The clean test of the second node is one year with the same code and input on one and on two nodes (December 2026, one run each). All hourly files, track tables and monthly maps are identical:
 
-![A year in compute time, split campaign against one job per year](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/perf_tbpf_mcs_idc_layouts_compare_clock.png)
+| | 1 node | 2 nodes | Faster | Node-hours, 1 and 2 nodes |
+|---|---|---|---|---|
+| GridRad v3.1, 2010 | 74 min | 40 min | 1.8 times | 1.23, 1.35 (+10 %) |
+| MRMS, 2021 (radar files averaged in dBZ) | 118 min | 61 min | 1.9 times | 1.97, 2.02 (+3 %) |
+
+The figures and the table below compare more runs. Their code and input are not all the same (see the notes).
+
+![Node-hours of each step, split campaign and one job per year on 1 and 2 nodes](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/perf_tbpf_mcs_idc_layouts_2nodes_compare_steps.png)
+
+*Figure 1. Node-hours of each step: the 2021 campaign, the same year and input in one job, and the production years in one job each, on one node (blue) and on two (orange). Dots: the median year, whiskers: the range. Black factor: the node-hours of the campaign divided by those of the one job of the same input. Orange factor: how many times faster the step is on two nodes (GridRad v3.1). Right: the node-hours of a year; the light part is the dense netCDF file, a step that the other runs did not include.*
+
+![A year in compute time, split campaign and one job per year on 1 and 2 nodes](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/perf_tbpf_mcs_idc_layouts_2nodes_compare_clock.png)
 
 *Figure 2. A year in compute time, the jobs one after the other (the 12 track jobs of the campaign side by side), with the waits in the queue at the right. The production rows show their median year.*
 
-All runs use the example config (the recommended settings) on Perlmutter CPU nodes (128 cores). A one-job run has 100 Dask workers on one node.
+All runs use the example config on Perlmutter CPU nodes (128 cores), with 100 Dask workers per node in the one-job runs. The jobs on two nodes are the final production.
 
-| | Campaign, MRMS 2021 | One job, MRMS 2021 | One job, MRMS 2021-2025 | One job, GridRad v3.1, 13 years |
-|---|---|---|---|---|
-| Input | Combined files | Combined files | Separate files | Separate files |
-| Jobs | 12 track jobs of 1 node (4.0-4.6 min), then the statistics job on 2 nodes (22.3 min) | 1 job of 1 node | 1 job of 1 node per year | 1 job of 1 node per year |
-| **Compute time** | **27 min** | **69 min** | **86-89 min** | **66-71 min** |
-| **Node-hours** | **1.61** | **1.16** | **1.43-1.48** | **1.09-1.19** |
-| Wait in the queue | Track jobs 4.6-6.0 h, then 27 min for the statistics job | Interactive node | 18-46 min | 6-155 min |
+| | Campaign, MRMS 2021 | 1 node, MRMS 2021 | 1 node, MRMS 2021-2025 | 1 node, GridRad v3.1, 13 years | 2 nodes, MRMS 2021-2025 | 2 nodes, GridRad v3.1, 16 years |
+|---|---|---|---|---|---|---|
+| Input | Combined files | Combined files | Separate files, radar averaged in dBZ | Separate files | Separate files, radar in linear Z | Separate files |
+| Jobs | 12 track jobs of 1 node (4.0-4.6 min), then the statistics job on 2 nodes (22.3 min) | 1 | 1 per year | 1 per year | 1 per year | 1 per year |
+| **Compute time** | **27 min** | **69 min** | **86-89 min** | **66-71 min** | **42-47 min** | **38-44 min** |
+| **Node-hours** | **1.61** | **1.16** | **1.43-1.48** | **1.09-1.19** | **1.41-1.57** | **1.26-1.47** |
+| Without the dense netCDF file (median) | 1.61 | 1.16 | 1.46 | 1.13 | 1.19 | 1.19 |
+| Before the tracking | | | | | Regridding: 16 min, 0.54 node-hours | |
+| Wait in the queue | Track jobs 4.6-6.0 h, then 27 min for the statistics job | Interactive node | 18-46 min | 6-155 min | 3.7-15.6 h | 2.4-17.0 h |
 
-- **Where the campaign costs more.** The statistics steps run on 2 nodes but gain little from the second one: `trackstats` 1.8 times the node-hours, `identifymcs` 1.9, `matchpf` 1.6, `robustmcs` 1.8 (serial: the second node waits), the monthly maps 1.9. The start and end of 13 jobs cost 0.21 node-hours, against 0.02 for one job. The steps per month (`idfeature`, `tracksingle`, `gettracks`) and `mapfeature` cost the same in both.
+The other runs of the production on two nodes: GridRad v4, April-August, 18-23 minutes and 0.61-0.75 node-hours a year (14 years); MRMS 2026, January-September, 35 minutes and 1.15 node-hours, after 12 minutes of regridding.
+
+- **What the second node speeds up** (GridRad v3.1, median years): `mapfeature` 2.1 times, `speed` 1.7, `matchpf` 1.5. `trackstats` and `identifymcs` gain 1.3 times, and `gettracks`, `robustmcs` and the monthly maps almost nothing, so the second node mostly waits there. `idfeature` (2.8 times) and `tracksingle` (3.6 times) gain more than a second node can give: something else changed between the runs too. For `tracksingle` it is the code: a faster way to read the files (23 December 2026) halved its time from 5.0 to 2.5 minutes, both on two nodes. For `idfeature` the reason is not known.
+- **The dense netCDF file** takes 4-9 minutes in the production on two nodes, 0.14-0.30 node-hours. One core writes it, so it costs twice the node-hours on two nodes. The campaign and the older runs on one node did not include it.
+- **Radar files of MRMS.** The files averaged in dBZ are not compressed (120 MB per hour), those in linear Z are (about 4 MB). On two nodes `idfeature` takes 20-38 minutes a year with the first and 9 minutes with the second. This is why MRMS on two nodes needs no more node-hours than on one.
+- **Where the campaign costs more** than one job of the same input. The statistics steps run on 2 nodes but gain little from the second one: `trackstats` 1.8 times the node-hours, `identifymcs` 1.9, `matchpf` 1.6, `robustmcs` 1.8 (serial: the second node waits), the monthly maps 1.9. The start and end of 13 jobs cost 0.21 node-hours, against 0.02 for one job. The steps per month (`idfeature`, `tracksingle`, `gettracks`) and `mapfeature` cost the same in both.
 - **Where it gains.** The 12 months of `idfeature`, `tracksingle` and `gettracks` (38 minutes in one job) run side by side in 4-5 minutes.
-- **The queue.** Each wait is one sample, on different days. The 34 production jobs were submitted together and started within 6-155 minutes. The campaign's track jobs waited 4.6-6.0 hours on a busier day, and its statistics job waited again. With one job per year, the years of a data set run side by side, as the months of a campaign do.
-- **Input files.** The production years read the separate files of the data set (Tb, radar, Stage IV and melting level, each opened every hour). This makes `idfeature` of MRMS 17 minutes slower than with the combined files (42 against 25 minutes). GridRad v3.1 covers less area east of 115° W, so its `idfeature` takes as long as MRMS with the combined files.
-- **Years left out.** GridRad v4 (April-August only), 2026 (January-September), and three years that were run again after a failure (2004: a slow node, 2010 and 2011: `matchpf` lost the connection to the Dask scheduler).
+- **The queue.** The waits are samples of different days and do not show that jobs on two nodes wait longer. With one job per year, the years of a data set run side by side, as the months of a campaign do.
+- **Input files.** The production years read the separate files of the data set (Tb, radar, Stage IV and melting level, each opened every hour). On one node this makes `idfeature` of MRMS 17 minutes slower than with the combined files (42 against 25 minutes).
+- **Years left out of the figures.** GridRad v4 (April-August only), 2026 (January-September), and on one node three years that were run again after a failure (2004: a slow node, 2010 and 2011: `matchpf` lost the connection to the Dask scheduler).
 - **The figures** come from [compare_mcs_idc_layouts.py](../Analysis/compare_mcs_idc_layouts.py). It reads the performance JSON of the campaign (`Analysis/collect_campaign_performance.py`), the logs of the one-job runs, and `sacct`.
 
 ### The 2021 campaign
