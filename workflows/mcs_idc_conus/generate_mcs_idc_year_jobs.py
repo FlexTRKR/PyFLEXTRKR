@@ -12,9 +12,14 @@ the variables come from separate files on the MergedIR grid (input_sources), and
 The output of every data set and year has its own folder: <root>/<source>/<year>/. A period ends at 23:00 of its last day, so two years share no hour
 and no file of the next (maybe absent) month is needed. Tracks that cross the new year are cut there.
 
+With --nodes 2 (the 2002-2026 production) the job starts a Dask cluster on several nodes. With --regrid-mrms the job first makes the hourly MRMS files
+in linear Z (regrid_mrms_linearz.py) in the folder --radar-dir, and tracks only if all the hours are there.
+
 NOTHING IS SUBMITTED WITHOUT --submit: the files are written and the jobs are listed.
 
     python generate_mcs_idc_year_jobs.py --sources gridrad_v3 --years 2004-2017 --root /pscratch/.../prod --account <account> [--submit]
+    python generate_mcs_idc_year_jobs.py --sources mrms --years 2021-2026 --root /pscratch/.../prod --account <account> --nodes 2 \\
+        --radar-dir /pscratch/.../input/MRMS_radar --regrid-mrms
     python generate_mcs_idc_year_jobs.py --sources mrms --period 20210701.0000 20210703.2300 --root /pscratch/.../test --account <account>
 
 Author: Zhe Feng | zhe.feng@pnnl.gov
@@ -24,10 +29,12 @@ import calendar
 import os
 import subprocess
 import sys
+from datetime import datetime, timedelta
 
 import yaml
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(os.path.dirname(HERE))
 EXAMPLE = os.path.join(REPO, "config", "config_mcs_idc_mrms_example.yml")
 
 # The radar data sets: folder and file name of the radar files, and the first and last month of a year with data
@@ -46,7 +53,7 @@ JOB = """#!/bin/bash
 #SBATCH --exclusive
 #SBATCH --time={wallclock}
 #SBATCH --output={log}
-# MCS and IDC tracking of one year of one radar data set, all the steps (written by config/generate_mcs_idc_year_jobs.py)
+# MCS and IDC tracking of one year of one radar data set, all the steps (written by generate_mcs_idc_year_jobs.py)
 export PYTHONPATH={repo} HDF5_USE_FILE_LOCKING=FALSE OMP_NUM_THREADS=1
 ulimit -n 32000     # every Dask worker keeps about 11 files open
 # The local Dask scheduler does not answer for about a minute while the results of a year are collected (the default limit is 30 s)
@@ -56,6 +63,56 @@ date
 status=$?
 date
 exit $status
+"""
+
+
+# The same with a Dask cluster on several nodes: scheduler on the first node, workers on every node
+JOB_MULTINODE = """#!/bin/bash
+#SBATCH --account={account}
+#SBATCH --job-name={name}
+#SBATCH --qos={qos}
+#SBATCH --constraint=cpu
+#SBATCH --nodes={nodes}
+#SBATCH --exclusive
+#SBATCH --time={wallclock}
+#SBATCH --output={log}
+# MCS and IDC tracking of one year of one radar data set, all the steps, with a Dask cluster on {nodes} nodes
+# (written by generate_mcs_idc_year_jobs.py)
+export PYTHONPATH={repo} HDF5_USE_FILE_LOCKING=FALSE OMP_NUM_THREADS=1
+ulimit -n 32000     # the scheduler has a connection to every worker, and a worker keeps some files open
+# The Dask scheduler does not answer for about a minute while the results of a year are collected (the default limit is 30 s)
+export DASK_DISTRIBUTED__COMM__TIMEOUTS__TCP=600s DASK_DISTRIBUTED__COMM__TIMEOUTS__CONNECT=600s
+bin={bin}
+workers_per_node=${{WORKERS_PER_NODE:-{workers}}}
+scheduler_file={logdir}/scheduler_${{SLURM_JOB_ID}}.json
+date
+{regrid}# The scheduler on the first node, then the workers on all nodes (fixed ports for every worker and its nanny: random ports can clash)
+$bin/dask-scheduler --scheduler-file=$scheduler_file > {logdir}/dask_scheduler_${{SLURM_JOB_ID}}.txt 2>&1 &
+until [ -s $scheduler_file ]; do sleep 2; done
+srun --kill-on-bad-exit=0 -N $SLURM_NNODES --ntasks-per-node=$workers_per_node --cpus-per-task=2 --cpu-bind=cores \\
+    bash -c "exec $bin/dask-worker --scheduler-file=$scheduler_file --nthreads 1 --memory-limit=5GB --local-directory=/tmp \\
+    --worker-class distributed.Worker --worker-port \\$((21000 + SLURM_LOCALID)) --nanny-port \\$((22000 + SLURM_LOCALID))" \\
+    > {logdir}/dask_workers_${{SLURM_JOB_ID}}.txt 2>&1 &
+# Start only when all the workers are there
+$bin/python -c "
+from dask.distributed import Client
+client = Client(scheduler_file='$scheduler_file', timeout=120)
+client.wait_for_workers($workers_per_node * $SLURM_NNODES, timeout=600)
+client.close()" || {{ echo "the Dask workers did not connect"; exit 1; }}
+$bin/python {repo}/runscripts/run_mcs_tbpf_unified.py {config} $scheduler_file
+status=$?
+date
+exit $status
+"""
+
+# First step of a job with --regrid-mrms: 4 tasks per node with 30 processes each. Hours that have a file already are skipped, so a job can be repeated
+REGRID = """# Regrid the hourly native MRMS 3D reflectivity to the MergedIR grid in linear Z
+srun --kill-on-bad-exit=0 -N $SLURM_NNODES --ntasks-per-node=4 --cpus-per-task=64 --cpu-bind=cores {python} \\
+    {here}/regrid_mrms_linearz.py {start} {end} {radar_dir} --processes 30
+# The tracking starts only with all the hours that the dBZ-averaged files have ({nfiles})
+n=$(ls {folders} | grep -c '\\.nc$')
+echo "regridded files: $n"; date
+[ $n -ge {nfiles} ] || {{ echo "files are missing, no tracking"; exit 1; }}
 """
 
 
@@ -80,7 +137,7 @@ def replace_once(text, old, new):
     return text.replace(old, new)
 
 
-def make_config(source, start, end, root_path, input_dir, nprocesses, miss_thresh=None):
+def make_config(source, start, end, root_path, input_dir, nprocesses, miss_thresh=None, radar_dir=None, nodes=1):
     """
     The config text of one run: the example config with the input of one radar data set.
 
@@ -97,6 +154,10 @@ def make_config(source, start, end, root_path, input_dir, nprocesses, miss_thres
             Number of Dask workers.
         miss_thresh: float (default: None)
             Hours with a larger fraction of missing Tb are skipped; None: the value of the example config.
+        radar_dir: string (default: None)
+            Folder of the radar files; None: the folder of the data set in input_dir.
+        nodes: int (default: 1)
+            Nodes of the job; more than 1: the run uses the Dask cluster that the job starts (run_parallel: 2).
 
     Returns:
         text: string
@@ -125,9 +186,11 @@ def make_config(source, start, end, root_path, input_dir, nprocesses, miss_thres
         text = replace_once(text, old, new)
     if miss_thresh is not None:
         text = replace_once(text, "\nmiss_thresh: 0.5 ", f"\nmiss_thresh: {miss_thresh} ")
+    if nodes > 1:
+        text = replace_once(text, "\nrun_parallel: 1 ", "\nrun_parallel: 2 ")
     # The separate files; an hour without a file is missing data
     sources = {
-        "radar": {"path": f"{input_dir}/{radar['folder']}/", "subdir_format": "%Y%m", "filename_format": radar["filename_format"],
+        "radar": {"path": f"{(radar_dir or input_dir + '/' + radar['folder']).rstrip('/')}/", "subdir_format": "%Y%m", "filename_format": radar["filename_format"],
                   "variables": ["Reflectivity"]},
         "stageiv": {"path": f"{input_dir}/StageIV/", "subdir_format": "%Y", "filename_format": "ST4.%Y%m%d%H_4km.nc",
                     "variables": ["PCP_acc1h"], "rename": {"PCP_acc1h": "StageIV"}},
@@ -164,6 +227,39 @@ def last_month(folder, year, months):
     return have[-1]
 
 
+def regrid_step(start, end, input_dir, radar_dir):
+    """
+    The commands that make the MRMS files of a period in linear Z before the tracking.
+
+    Args:
+        start, end: string
+            First and last time, YYYYMMDD.HHMM.
+        input_dir: string
+            Folder of the source data; its MRMS_radar files tell which hours exist.
+        radar_dir: string
+            Output folder.
+
+    Returns:
+        text: string
+
+    Raises:
+        SystemExit: input_dir has no MRMS file in the period.
+    """
+    radar = SOURCES["mrms"]
+    first, last = (datetime.strptime(t, "%Y%m%d.%H%M") for t in (start, end))
+    hours = [first + timedelta(hours=h) for h in range(int((last - first).total_seconds() // 3600) + 1)]
+    months = sorted({f"{t:%Y%m}" for t in hours})
+    # Names of the files in the folders of the months
+    have = set()
+    for folder in (f"{input_dir}/{radar['folder']}/{m}" for m in months):
+        have.update(os.listdir(folder) if os.path.isdir(folder) else [])
+    nfiles = sum(t.strftime(radar["filename_format"]) in have for t in hours)
+    if nfiles == 0:
+        raise SystemExit(f"ERROR: {input_dir}/{radar['folder']} has no file from {start} to {end}")
+    return REGRID.format(python=sys.executable, here=HERE, start=f"{first:%Y%m%d%H}", end=f"{last:%Y%m%d%H}", radar_dir=radar_dir, nfiles=nfiles,
+                         folders=" ".join(f"{radar_dir}/{m}" for m in months))
+
+
 def main():
     """Write the config and the job of every source and year, and submit them with --submit."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -172,15 +268,23 @@ def main():
     parser.add_argument("--period", nargs=2, metavar=("START", "END"), help="one period YYYYMMDD.HHMM instead of years (a test)")
     parser.add_argument("--root", required=True, help="output root; configs, jobs and logs go to its folders config, jobs and log")
     parser.add_argument("--input-dir", default="/global/cfs/projectdirs/m2637/jli628/MCS_IDC_sourcedata", help="folder of the source data")
+    parser.add_argument("--radar-dir", help="folder of the radar files, if it is not that in --input-dir (one source only)")
+    parser.add_argument("--regrid-mrms", action="store_true",
+                        help="MRMS: first make the radar files in linear Z in --radar-dir (needs --nodes 2 or more)")
+    parser.add_argument("--nodes", type=int, default=1, help="nodes of a job (default: 1; the 2002-2026 production: 2)")
     parser.add_argument("--account", required=True, help="Slurm account")
     parser.add_argument("--qos", default="regular", help="Slurm QOS (default: regular)")
     parser.add_argument("--time", default="04:00:00", help="wall clock limit (default: 04:00:00)")
-    parser.add_argument("--nprocesses", type=int, default=100, help="Dask workers (default: 100)")
+    parser.add_argument("--nprocesses", type=int, default=100, help="Dask workers per node (default: 100)")
     parser.add_argument("--miss-thresh", type=float, help="skip the hours with a larger fraction of missing Tb (default: that of the example config)")
     parser.add_argument("--submit", action="store_true", help="submit the jobs")
     args = parser.parse_args()
     if bool(args.years) == bool(args.period):
         parser.error("give --years or --period")
+    if args.radar_dir and len(args.sources) > 1:
+        parser.error("--radar-dir is the folder of one radar data set: give one --sources")
+    if args.regrid_mrms and (args.sources != ["mrms"] or not args.radar_dir or args.nodes < 2):
+        parser.error("--regrid-mrms needs --sources mrms, --radar-dir and --nodes 2 or more")
     root, input_dir = args.root.rstrip("/"), args.input_dir.rstrip("/")
     for name in ("config", "jobs", "log"):
         os.makedirs(f"{root}/{name}", exist_ok=True)
@@ -203,10 +307,14 @@ def main():
     for source, name, start, end in runs:
         config_file, job_file = f"{root}/config/config_{source}_{name}.yml", f"{root}/jobs/job_{source}_{name}.sh"
         with open(config_file, "w") as f:
-            f.write(make_config(source, start, end, f"{root}/{source}/{name}", input_dir, args.nprocesses, args.miss_thresh))
+            f.write(make_config(source, start, end, f"{root}/{source}/{name}", input_dir, args.nprocesses, args.miss_thresh,
+                                args.radar_dir, args.nodes))
+        regrid = regrid_step(start, end, input_dir, args.radar_dir.rstrip("/")) if args.regrid_mrms else ""
         with open(job_file, "w") as f:
-            f.write(JOB.format(account=args.account, name=f"{source}_{name}", qos=args.qos, wallclock=args.time, repo=REPO, python=sys.executable,
-                               log=f"{root}/log/{source}_{name}_%j.log", config=config_file))
+            f.write((JOB if args.nodes == 1 else JOB_MULTINODE).format(
+                account=args.account, name=f"{source}_{name}", qos=args.qos, wallclock=args.time, repo=REPO, python=sys.executable,
+                bin=os.path.dirname(sys.executable), log=f"{root}/log/{source}_{name}_%j.log", logdir=f"{root}/log", config=config_file,
+                nodes=args.nodes, workers=args.nprocesses, regrid=regrid))
         job_id = "not submitted"
         if args.submit:
             job_id = subprocess.run(["sbatch", "--parsable", job_file], check=True, capture_output=True, text=True).stdout.strip()

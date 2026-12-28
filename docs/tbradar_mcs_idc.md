@@ -195,9 +195,18 @@ python config/generate_tbpf_mcstracking_scripts.py -s 2021-01 -e 2025-12 -c conf
 
 Without `--submit` the files are only written. The template has the same parameters as the example config.
 
+**Where the files go.** You choose both folders:
+
+| Option | Folder | Files |
+|---|---|---|
+| `-o` (`--output-dir`) | Configs and job scripts | `<template name>_all202101_202112.yml`, `slurm_all202101_202112.sh`, `jobs.json`, and the job logs in `logs/` |
+| `--root-path` | Tracking output | `tracking/`, `stats/`, `mcstracking/` |
+
+To submit a script yourself, run `sbatch` in the `-o` folder: the path of the log (`logs/`) is relative.
+
 ### One job per year, three radar data sets
 
-[generate_mcs_idc_year_jobs.py](../config/generate_mcs_idc_year_jobs.py) writes the config and the job of every year, from the example config and the separate input files of the US MCS-IDC data set. All the steps of a year run in one job on one node.
+[generate_mcs_idc_year_jobs.py](../workflows/mcs_idc_conus/generate_mcs_idc_year_jobs.py) writes the config and the job of every year, from the example config and the separate input files of the US MCS-IDC data set. All the steps of a year run in one job, on one node or with `--nodes 2` on two. The whole production of 2002-2026 (tracking, MRMS regridding, copies on CFS and HPSS, animations) is in [workflows/mcs_idc_conus](../workflows/mcs_idc_conus/README.md).
 
 | `--sources` | Radar data | Months | Coverage |
 |---|---|---|---|
@@ -206,8 +215,66 @@ Without `--submit` the files are only written. The template has the same paramet
 | `mrms` | MRMS, from 2021 | All | CONUS, larger than GridRad |
 
 ```bash
-python config/generate_mcs_idc_year_jobs.py --sources mrms --years 2021-2026 --root /path/to/output --account <account>     # add --submit to submit
+# MRMS, 2021-2026 (add --submit to submit)
+python workflows/mcs_idc_conus/generate_mcs_idc_year_jobs.py --sources mrms --years 2021-2026 --root /path/to/output --account <account>
+
+# GridRad v3.1, 2002-2017, and GridRad v4, 2008-2021, with the folder of the input data
+python workflows/mcs_idc_conus/generate_mcs_idc_year_jobs.py --sources gridrad_v3 --years 2002-2017 --root /path/to/output --account <account> \
+    --input-dir /path/to/MCS_IDC_sourcedata
+python workflows/mcs_idc_conus/generate_mcs_idc_year_jobs.py --sources gridrad_v4 --years 2008-2021 --root /path/to/output --account <account> \
+    --input-dir /path/to/MCS_IDC_sourcedata
 ```
+
+**Where the files go.** Everything is under `--root`:
+
+```text
+<root>/config/config_gridrad_v3_2010.yml      config of the year
+<root>/jobs/job_gridrad_v3_2010.sh            job script (with --submit also submitted.txt, the job IDs)
+<root>/log/gridrad_v3_2010_<job ID>.log       log of the job
+<root>/gridrad_v3/2010/                       tracking output: tracking/, stats/, mcstracking/
+```
+
+**Input in separate folders.** The campaign example above reads one combined file per hour (Tb, radar, rain, melting level: `MRMS_MergedIR_*.nc`). There are no such files for GridRad: every variable has its own folder. This script always works with separate folders, for MRMS too. `--input-dir` is their parent folder, and `--sources` chooses the radar folder:
+
+```text
+<input-dir>/Merged_IR/2010/eus_merg_2010070100_4km-pixel.nc4                    Tb (the main file)
+<input-dir>/Gridradv3.1/201007/nexrad_3d_v3_1_20100701T000000Z.nc               --sources gridrad_v3
+<input-dir>/Gridradv4.2/201007/nexrad_3d_v4_2_20100701T000000Z.nc               --sources gridrad_v4
+<input-dir>/MRMS_radar/202107/MRMS_3d_20210701T000000Z.nc                       --sources mrms
+<input-dir>/StageIV/2010/ST4.2010070100_4km.nc                                  Precipitation
+<input-dir>/Meltinglevel/201007/erai0c_20100701T000000Z.nc                      Melting level
+```
+
+The script writes these folders into the config, for GridRad v3.1:
+
+```yaml
+clouddata_path: '/path/to/MCS_IDC_sourcedata/Merged_IR/'
+databasename: 'eus_merg_'
+reflectivity_varname: 'Reflectivity'
+z_dimname: 'height'
+z_coordname: 'height'
+reflectivity_noecho_values: [-9999.]
+input_sources:
+  radar:
+    path: /path/to/MCS_IDC_sourcedata/Gridradv3.1/
+    subdir_format: '%Y%m'
+    filename_format: nexrad_3d_v3_1_%Y%m%dT%H%M%SZ.nc
+    variables: [Reflectivity]
+  stageiv:
+    path: /path/to/MCS_IDC_sourcedata/StageIV/
+    subdir_format: '%Y'
+    filename_format: ST4.%Y%m%d%H_4km.nc
+    variables: [PCP_acc1h]
+    rename: {PCP_acc1h: StageIV}
+  meltinglevel:
+    path: /path/to/MCS_IDC_sourcedata/Meltinglevel/
+    subdir_format: '%Y%m'
+    filename_format: erai0c_%Y%m%dT%H%M%SZ.nc
+    variables: [ERAI_0C]
+    rename: {ERAI_0C: MeltingLevelERA5}
+```
+
+If a folder is somewhere else, change its `path` in the config before you submit the job. The 2021-2026 production did this for MRMS: its radar files were regridded in linear units ([why](#no-echo--99-dbz-in-sl3d)), and `<input-dir>/MRMS_radar/` has the files averaged in dBZ. For another folder or file name of a radar data set, change `SOURCES` at the top of the script.
 
 - The output is in `<root>/<source>/<year>/`. An hour without a radar file is missing data: the clouds are tracked, but have no PF.
 - A year ends at 23:00 on its last day. Tracks that cross the new year are cut there.
@@ -352,7 +419,7 @@ All numbers are for 2021 with the same input, unless noted. The two agree closel
 | Missing Tb | Mean of the valid pixels in 3 x 3 pixels, once | Median of the valid pixels in 5 x 5 pixels | [How it works](tbpf_mcs_workflow.md#missing-tb-pixels). The larger window closes larger gaps | Mean difference of the filled Tb 1.7 K |
 | PF count of the monthly maps | Rain > 0 mm/h | Rain > 1 mm/h (`pcp_thresh`) | The same PF in all the outputs | IDC counts half of those of IDL. With rain > 1 mm/h for both, they agree within 5 % (MCS) and 3 % (IDC) |
 
-[visualization/idl](../visualization/README.md) draws both data sets with the same code and stacks the frames.
+Maps and animations: [`plot_mcs-idc_tracks.py`](visualization/mcs_maps.md#mcs-and-isolated-deep-convection-mcs-idc-runs) for the PyFLEXTRKR data, [visualization/idl](visualization/idl_flextrkr_mcsidc_maps.md) for the IDL data; `stack_mcsidc_animations.py` in that folder stacks the frames of both.
 
 ## Test with the IDL settings
 
@@ -445,7 +512,7 @@ The IDL output has 1.7 times the convective pixels of the default in July and 3.
 - Separate MRMS files of the production runs (-99 replaced by -9999): the mixtures are still there, down to -98.9 dBZ. At 06 UTC on 2 July 2021, 11 % of the echo values are below -35 dBZ.
 - GridRad (regridded in linear units, Li et al. 2021): echo below 0 dBZ is rare (0.05-0.06 % of the values in one hour of v3.1 and one of v4.2), and none is below -60 dBZ.
 
-The reflectivity in the IDL output has the same kind of values. `sl3d_min_reflectivity: 0` makes them no echo (0 dBZ in the background), but real echo at the edge is still too weak. Regridding as in the paper (linear units, no echo = 0) would avoid this. It has not been done.
+The reflectivity in the IDL output has the same kind of values. `sl3d_min_reflectivity: 0` makes them no echo (0 dBZ in the background), but real echo at the edge is still too weak. Regridding as in the paper (linear units, no echo = 0) avoids this. The 2021-2026 production does it with [regrid_mrms_linearz.py](../workflows/mcs_idc_conus/regrid_mrms_linearz.py); its README tells [where the regridding weights are and how to make them again](../workflows/mcs_idc_conus/README.md#mrms-regridding-input-and-weights).
 
 ### Life cycle stages
 
