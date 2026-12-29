@@ -12,11 +12,13 @@ Usage:
         [--combined PATTERN] [--native FOLDER] [--weights FILE]
     --mode dbz averages dBZ as the current files do (only to check this script against them)
 In a Slurm job with several tasks, every task takes its share of the hours. Hours that have an output file already are skipped.
+The exit code is 1 if an hour has no file at the end, also if its input does not exist (the job then decides by the number of files).
 """
 import argparse
 import datetime as dt
 import multiprocessing as mp
 import os
+import sys
 import time
 import netCDF4
 import numpy as np
@@ -198,6 +200,8 @@ def main():
             if result not in ("written", "exists"):
                 print(f"{when:%Y-%m-%d %H} {result}", flush=True)
     print(f"task {rank}: {len(tasks)} hours {count} in {time.time() - t0:.0f} s", flush=True)
+    if count.get("failed", 0) > 0:
+        sys.exit(1)
 
 
 if __name__ == "__main__":

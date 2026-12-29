@@ -65,6 +65,8 @@ def test_two_node_job_with_the_linear_z_regridding(generate):
     assert config['run_parallel'] == 2 and config['input_sources']['radar']['path'] == '/linear/MRMS_radar/'
     # The regridding comes first; the tracking waits for the 3 hours that exist
     assert '2021070100 2021070103 /linear/MRMS_radar --processes 30' in job and '[ $n -ge 3 ]' in job
+    # Only the hours of the period are counted
+    assert '$1 >= 2021070100 && $1 <= 2021070103' in job
     assert job.index('regrid_mrms_linearz.py') < job.index('$bin/dask-scheduler') < job.index('run_mcs_tbpf_unified.py')
     assert '--worker-port \\$((21000 + SLURM_LOCALID))' in job
     check_bash(job)
@@ -96,3 +98,37 @@ def test_regridding_averages_in_linear_z(tmp_path):
     assert out[0] == pytest.approx(10 * np.log10((1e4 + 1e2) / 4), abs=0.06)
     assert out[1] == pytest.approx(10 * np.log10((1e4 + 1e2) / 2), abs=0.06)
     assert out[2] > 1e36 and out[3] == module.NOECHO
+
+
+def test_regridding_fails_if_an_hour_has_no_file(tmp_path, monkeypatch):
+    """The exit code is 1 if an hour could not be made, and 0 if all the files exist."""
+    module = load('regrid_mrms_linearz')
+    monkeypatch.setattr(module, 'load_weights', lambda: None)
+    monkeypatch.setitem(sys.modules, 'regrid_mrms_linearz', module)      # the worker processes find the function by this name
+    monkeypatch.setattr(sys, 'argv', ['x', '2021070100', '2021070101', str(tmp_path), '--combined', str(tmp_path / 'none_%Y%m%d%H.nc'), '--processes', '1'])
+    (tmp_path / '202107').mkdir()
+    (tmp_path / '202107' / 'MRMS_3d_20210701T000000Z.nc').touch()
+    with pytest.raises(SystemExit) as stop:
+        module.main()
+    assert stop.value.code == 1
+    (tmp_path / '202107' / 'MRMS_3d_20210701T010000Z.nc').touch()
+    module.main()
+
+
+@pytest.mark.skipif(not (shutil.which('bash') and shutil.which('rsync')), reason='needs bash and rsync')
+def test_copy_needs_configs_and_sets_the_root_path(tmp_path):
+    """copy_to_cfs.sh stops without a config; with one the copy has the new root_path and tracking/ is left out."""
+    out = tmp_path / 'run' / 'mrms' / '2021'
+    for name in ('stats', 'tracking'):
+        (out / name).mkdir(parents=True)
+        (out / name / 'file.nc').write_text(name)
+    (tmp_path / 'run' / 'config').mkdir()
+    env = dict(os.environ, RUN=str(tmp_path / 'run'), PROD=str(tmp_path / 'prod'), WORK=str(tmp_path / 'work'))
+    copy = lambda: subprocess.run(['bash', os.path.join(FOLDER, 'copy_to_cfs.sh'), 'mrms'], env=env, capture_output=True, text=True)
+    result = copy()
+    assert result.returncode == 1 and 'no config' in result.stdout
+    (tmp_path / 'run' / 'config' / 'config_mrms_2021.yml').write_text("root_path: '/old/'\n")
+    result = copy()
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert yaml.safe_load((tmp_path / 'prod' / 'config' / 'config_mrms_2021.yml').read_text())['root_path'] == f'{tmp_path}/prod/MRMS/2021/'
+    assert (tmp_path / 'prod' / 'MRMS' / '2021' / 'stats' / 'file.nc').exists() and not (tmp_path / 'prod' / 'MRMS' / '2021' / 'tracking').exists()

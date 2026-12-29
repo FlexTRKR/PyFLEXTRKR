@@ -12,7 +12,10 @@ set -uo pipefail
 source "${WF:?use --export=ALL,WF=<folder of the scripts>}/settings.sh"
 SRC=$1; YEAR=$2; WORKERS=${3:-100}; bad=0
 export PYTHONPATH=$CODE HDF5_USE_FILE_LOCKING=FALSE OMP_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1
-PIX=$(ls -d "$PROD/$SRC/$YEAR"/mcstracking/*) || exit 1
+# The folder of the pixel files: exactly one period
+PIX=("$PROD/$SRC/$YEAR"/mcstracking/*/)
+[ ${#PIX[@]} -eq 1 ] && [ -d "${PIX[0]}" ] || { echo "$YEAR: one folder is needed in $PROD/$SRC/$YEAR/mcstracking/"; exit 1; }
+PIX=${PIX[0]%/}
 MP4DIR=$PROD/animations/$SRC/$YEAR; mkdir -p "$MP4DIR" "$WORK/log"
 
 # Draw the frames of a period. Arguments: start, end (YYYY-MM-DDTHH), parallel mode (1 Dask, 0 serial), workers, time limit [min]
@@ -34,7 +37,7 @@ for YM in $(ls "$PIX" | sed -nE 's/^mcstrack_([0-9]{6}).*\.nc$/\1/p' | sort -u);
     t=${f#mcstrack_}; t=${t%.nc}
     if [ ! -s "$PNG/mcsidc_$t.png" ]; then h=${t:0:4}-${t:4:2}-${t:6:2}T${t:9:2}; echo "$YM: drawing $t again"; draw $h $h 0 1 5 >> "$LOG" 2>&1; fi
   done
-  nf=$(ls "$PIX" | grep -c "^mcstrack_$YM"); np=$(ls "$PNG" | grep -c '\.png$')
+  nf=$(ls "$PIX" | grep -c "^mcstrack_$YM"); np=$(find "$PNG" -maxdepth 1 -name '*.png' -size +0 | wc -l)
   [ $nf -eq $np ] || { echo "$YM: $np frames for $nf files, NO mp4"; bad=1; continue; }
   # mp4 on scratch first, then moved to CFS, so that an unfinished file never has the final name
   TMP=$WORK/frames/$SRC/$YM.mp4

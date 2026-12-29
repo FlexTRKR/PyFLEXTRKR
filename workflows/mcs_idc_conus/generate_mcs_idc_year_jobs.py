@@ -109,8 +109,9 @@ exit $status
 REGRID = """# Regrid the hourly native MRMS 3D reflectivity to the MergedIR grid in linear Z
 srun --kill-on-bad-exit=0 -N $SLURM_NNODES --ntasks-per-node=4 --cpus-per-task=64 --cpu-bind=cores {python} \\
     {here}/regrid_mrms_linearz.py {start} {end} {radar_dir} --processes 30
-# The tracking starts only with all the hours that the dBZ-averaged files have ({nfiles})
-n=$(ls {folders} | grep -c '\\.nc$')
+# The tracking starts only with all the hours of the period that the dBZ-averaged files have ({nfiles}). The files are counted, not the exit
+# code: an hour without any MRMS data is a normal gap
+n=$(ls {folders} | sed -nE 's/^MRMS_3d_([0-9]{{8}})T([0-9]{{2}}).*\\.nc$/\\1\\2/p' | awk '$1 >= {start} && $1 <= {end}' | wc -l)
 echo "regridded files: $n"; date
 [ $n -ge {nfiles} ] || {{ echo "files are missing, no tracking"; exit 1; }}
 """
