@@ -1,3 +1,4 @@
+import os
 import sys
 import glob
 import logging
@@ -58,74 +59,15 @@ def idfeature_driver(config):
 
     if input_format.lower() == "zarr":
 
-        if "catalog_file" in config:
-            import intake     # For catalogs
-
-            # Get catalog info from config
-            catalog_file = config["catalog_file"]
-            catalog_location = config.get("catalog_location", None)
-            catalog_source = config["catalog_source"]
-            catalog_params = config.get("catalog_params", {})
-            olr_varname = config['olr_varname']
-            pcp_varname = config['pcp_varname']
-            start_date = config["startdate"]
-            end_date = config["enddate"]
-
-            # Load the catalog
-            logger.info(f"Loading HEALPix catalog: {catalog_file}")
-            in_catalog = intake.open_catalog(catalog_file)
-            if catalog_location is not None:
-                in_catalog = in_catalog[catalog_location]
-
-            # Get the DataSet from the catalog
-            ds = in_catalog[catalog_source](**catalog_params).to_dask()
-
-        else:
-            # Get HEALPix path and basename from config
-            healpix_path = config["healpix_path"]
-            healpix_basename = config["healpix_basename"]
-            start_date = config["startdate"]
-            end_date = config["enddate"]
-            pass_varname = config.get("pass_varname", None)
-
-            # TODO: make file search more robust
-            in_file = sorted(glob.glob(f"{healpix_path}{healpix_basename}*.zarr"))[0]
-            # Read in Zarr data directly
-            # consolidated=None: auto-detect v2 (.zmetadata) or v3 (zarr.json) consolidated metadata
-            zarr_consolidated = config.get("zarr_consolidated", None)
-            ds = xr.open_zarr(in_file, consolidated=zarr_consolidated)
-
-        # Make a list of required variables based on feature_type
-        if "tb_pf" in feature_type:
-            keep_vars = [olr_varname, pcp_varname]
-        elif "radar_cells" in feature_type:
-            reflectivity_varname = config["reflectivity_varname"]
-            if pass_varname is not None:
-                keep_vars = [reflectivity_varname] + list(pass_varname)
-            else:
-                keep_vars = [reflectivity_varname]
-        else:
-            # Keep all variables for other feature types
-            keep_vars = list(ds.data_vars)
-
-        # Subset to keep only the required variables
-        all_vars = list(ds.data_vars)
-        drop_vars = [var for var in all_vars if var not in keep_vars]
-        ds = ds.drop_vars(drop_vars)
-        
-        # Check the calendar type of the time coordinate
-        calendar = ds['time'].dt.calendar
-        # Convert start_date and end_date to pandas.Timestamp
-        start_datetime = pd.to_datetime(start_date, format='%Y%m%d.%H%M')
-        end_datetime = pd.to_datetime(end_date, format='%Y%m%d.%H%M')
-        # Convert pandas.Timestamp to cftime objects based on the calendar type
-        start_datetime_cftime = convert_to_cftime(start_datetime, calendar)
-        end_datetime_cftime = convert_to_cftime(end_datetime, calendar)
-        # Subset the Dataset using the cftime objects
-        ds = ds.sel(time=slice(start_datetime_cftime, end_datetime_cftime))
+        # One store with all times (from a catalog, or a local store): the frames of the period, with the variables of this feature type
+        ds = open_zarr_input(config)
 
         # Get the number of time steps
         nfiles = ds.sizes['time']
+        if nfiles == 0:
+            logger.critical("ERROR: No time steps found in the zarr input within the specified time range.")
+            logger.critical("Tracking will now exit.")
+            sys.exit(1)
         logger.info(f"Total number of time steps to process: {nfiles}")
 
         # Pre-compute grid area file if area_method is 'latlon'
@@ -133,9 +75,10 @@ def idfeature_driver(config):
 
         # Serial
         if run_parallel == 0:
+            final_result = []
             for ifile in range(0, nfiles):
                 # Subset one time from the DataSets and combine them
-                id_feature(ds.isel(time=ifile), config)
+                final_result.append(id_feature(ds.isel(time=ifile), config))
         # Parallel
         elif run_parallel >= 1:
             results = []
@@ -204,13 +147,142 @@ def idfeature_driver(config):
         else:
             sys.exit('Valid parallelization flag not provided')
 
-        # radar_feature and tb_pf: record the frames that were skipped (miss_thresh), for the output check of the run script
-        if feature_type == "radar_feature" or "tb_pf" in feature_type:
-            from pyflextrkr.step_outputs import write_idfeature_manifest
-            write_idfeature_manifest(config, nfiles, list(final_result))
+    # radar_feature and tb_pf: record the frames that were skipped (miss_thresh), for the output check of the run script
+    if feature_type == "radar_feature" or "tb_pf" in feature_type:
+        from pyflextrkr.step_outputs import write_idfeature_manifest
+        write_idfeature_manifest(config, nfiles, list(final_result))
 
     logger.info('Done with features from raw data.')
     return
+
+
+def find_zarr_store(config):
+    """
+    Path of the local Zarr store of the input (a HEALPix store that is not in a catalog).
+
+    The store is <healpix_path>/<healpix_basename>.zarr. healpix_basename may also be only the beginning of the name, if exactly one store
+    starts with it.
+
+    Args:
+        config: dictionary
+            healpix_path: string, folder of the store.
+            healpix_basename: string, name of the store, with or without '.zarr'.
+
+    Returns:
+        store: string
+            Path of the store.
+
+    Raises:
+        FileNotFoundError: no store has this name.
+        ValueError: the name fits more than one store.
+    """
+    pattern = os.path.join(config["healpix_path"], config["healpix_basename"])
+    # The exact name first: 'data.z1' must not be read as 'data.z10'
+    exact = pattern if pattern.endswith(".zarr") else f"{pattern}.zarr"
+    if os.path.isdir(exact):
+        return exact
+    stores = sorted(glob.glob(f"{pattern}*.zarr"))
+    if not stores:
+        raise FileNotFoundError(f"No zarr store found: {exact} (healpix_path and healpix_basename of the config)")
+    if len(stores) > 1:
+        names = ", ".join(os.path.basename(store) for store in stores)
+        raise ValueError(f"healpix_basename fits {len(stores)} zarr stores ({names}): give the full name of one")
+    return stores[0]
+
+
+def open_zarr_input(config):
+    """
+    Open the Zarr input of idfeature: one store with all times, from an intake catalog (catalog_file) or a local store (healpix_path).
+
+    Args:
+        config: dictionary
+            startdate, enddate: string, the period (both ends included), yyyymodd.hhmm.
+            feature_type: string, decides which variables are kept.
+            catalog_file, catalog_source: string, catalog input; with the optional catalog_location (default None) and catalog_params
+                (default {}).
+            healpix_path, healpix_basename: string, local store (without catalog_file); with the optional zarr_consolidated (default None:
+                found automatically).
+            olr_varname (or tb_varname, if olr2tb is False, the default), pcp_varname: string, the variables of tb_pf.
+            reflectivity_varname: string, the variable of radar_cells.
+            pass_varname: string or list of strings (default None), variables to keep in addition.
+
+    Returns:
+        ds: xr.Dataset
+            The frames of the period (lazy), with the variables that the feature identification reads.
+
+    Raises:
+        KeyError: a variable of the config is not in the store.
+    """
+    logger = logging.getLogger(__name__)
+    feature_type = config["feature_type"]
+
+    if "catalog_file" in config:
+        import intake     # For catalogs
+
+        # Get catalog info from config
+        catalog_file = config["catalog_file"]
+        catalog_location = config.get("catalog_location", None)
+        logger.info(f"Loading HEALPix catalog: {catalog_file}")
+        in_catalog = intake.open_catalog(catalog_file)
+        if catalog_location is not None:
+            in_catalog = in_catalog[catalog_location]
+        # Get the DataSet from the catalog
+        ds = in_catalog[config["catalog_source"]](**config.get("catalog_params", {})).to_dask()
+    else:
+        # Read the local store directly
+        in_file = find_zarr_store(config)
+        logger.info(f"Opening HEALPix zarr store: {in_file}")
+        # consolidated=None: auto-detect v2 (.zmetadata) or v3 (zarr.json) consolidated metadata
+        ds = xr.open_zarr(in_file, consolidated=config.get("zarr_consolidated", None))
+
+    # Make a list of required variables based on feature_type
+    pass_varname = config.get("pass_varname", None) or []
+    pass_varname = [pass_varname] if isinstance(pass_varname, str) else list(pass_varname)
+    if "tb_pf" in feature_type:
+        # Tb comes from the OLR (olr2tb) or is in the store
+        ir_varname = config["olr_varname"] if config.get("olr2tb", False) else config.get("tb_varname", "tb")
+        keep_vars = [ir_varname, config["pcp_varname"]] + pass_varname
+    elif "radar_cells" in feature_type:
+        keep_vars = [config["reflectivity_varname"]] + pass_varname
+    else:
+        # Keep all variables for other feature types
+        keep_vars = list(ds.data_vars)
+    missing = [var for var in keep_vars if var not in ds.variables]
+    if missing:
+        raise KeyError(f"Variable(s) {', '.join(missing)} not found in the zarr input, which has: {', '.join(ds.data_vars)}")
+    # Subset to keep only the required variables (crs has the HEALPix resolution; it is a coordinate in some stores, a variable in others)
+    ds = ds.drop_vars([var for var in ds.data_vars if var not in keep_vars + ["crs"]])
+    if "tb_pf" in feature_type:
+        # The index of the pixels is not used (the pixels are found from crs), but it is in memory (25 MB at zoom 9) and would go to the workers
+        ds = ds.drop_vars([name for name in ds.coords if name not in ("time", "crs")])
+
+    # Subset the period, with times in the calendar of the store
+    calendar = ds['time'].dt.calendar
+    start = convert_to_cftime(pd.to_datetime(config["startdate"], format='%Y%m%d.%H%M'), calendar)
+    end = convert_to_cftime(pd.to_datetime(config["enddate"], format='%Y%m%d.%H%M'), calendar)
+    return ds.sel(time=slice(start, end))
+
+
+def count_input_frames(config):
+    """
+    Number of inputs that idfeature_driver processes for the period: files (netcdf) or time steps (zarr, and combine_files).
+
+    Args:
+        config: dictionary
+            Loaded config (input_format, default "netcdf"; combine_files, default False; and the keys of the input).
+
+    Returns:
+        n_inputs: int
+    """
+    if config.get("input_format", "netcdf").lower() == "zarr":
+        # Time steps of the store; only its metadata and time coordinate are read
+        if config.get("combine_files", False):
+            ds, _ = _open_combined_dataset(config)
+            return int(ds.sizes[config.get("time_dimname", "time")])
+        return int(open_zarr_input(config).sizes["time"])
+    return len(subset_files_timerange(
+        config["clouddata_path"], config.get("databasename", ""), config["start_basetime"], config["end_basetime"],
+        time_format=config.get("time_format", "yyyymodd_hhmmss"), subdir_format=config.get("clouddata_subdir_format"))[0])
 
 
 def _open_combined_dataset(config):

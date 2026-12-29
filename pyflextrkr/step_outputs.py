@@ -341,8 +341,8 @@ def _enough(n_ok, n_all, what):
 
 def _check_idfeature(config, strict):
     """
-    The cloudid files of idfeature: one per input file of the period (frames skipped by miss_thresh, which the manifest
-    counts, excepted) when strict, at least MIN_FRACTION of them otherwise.
+    The cloudid files of idfeature: one per input file, or time step of a zarr store, of the period (frames skipped by miss_thresh,
+    which the manifest counts, excepted) when strict, at least MIN_FRACTION of them otherwise.
 
     Args:
         config: dictionary
@@ -358,17 +358,18 @@ def _check_idfeature(config, strict):
             What was found (shown in the log).
     """
     files, _ = _cloudid_files(config)
-    n_input = len(subset_files_timerange(
-        config["clouddata_path"], config.get("databasename", ""), config["start_basetime"], config["end_basetime"],
-        time_format=config.get("time_format", "yyyymodd_hhmmss"), subdir_format=config.get("clouddata_subdir_format"))[0])
+    # Files, or time steps of a zarr store
+    from pyflextrkr.idfeature_driver import count_input_frames
+    n_input = count_input_frames(config)
     # Frames skipped by the miss_thresh guard have no cloudid file: the manifest of idfeature_driver says how many
     manifest = read_idfeature_manifest(config, n_input)
     skipped = int(manifest["n_calls_skipped"]) if manifest is not None else 0
-    message = f"{len(files)} cloudid files for {n_input} input files" + (f" ({skipped} frames skipped by miss_thresh)" if skipped else "")
+    inputs = "time steps of the zarr input" if config.get("input_format", "netcdf").lower() == "zarr" else "input files"
+    message = f"{len(files)} cloudid files for {n_input} {inputs}" + (f" ({skipped} frames skipped by miss_thresh)" if skipped else "")
     if strict:
         return len(files) + skipped == n_input and n_input > 0, message
     # Inputs that cannot be read (or have no feature file) leave gaps, which the step logs: a warning, and an error below MIN_FRACTION
-    return len(files) > 0 and _enough(len(files) + skipped, n_input, "input files with a cloudid file"), message
+    return len(files) > 0 and _enough(len(files) + skipped, n_input, f"{inputs} with a cloudid file"), message
 
 
 def _check_tracksingle(config, strict):

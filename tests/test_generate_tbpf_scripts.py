@@ -25,6 +25,7 @@ pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="the campaign ge
 
 TEMPLATE = os.path.join(REPO, "config", "config_mcs_tbpf_e3sm_0p1deg_template.yml")
 IMERG_TEMPLATE = os.path.join(REPO, "config", "config_mcs_tbpf_imergv7_global_template.yml")
+HEALPIX_TEMPLATE = os.path.join(REPO, "config", "config_mcs_tbpf_healpix_zarr_template.yml")
 SCREAM_TEMPLATE = os.path.join(REPO, "config", "config_mcs_tbpf_scream_ne1024pg2_0p1deg_template.yml")
 
 
@@ -212,6 +213,22 @@ def test_the_imerg_and_the_e3sm_templates_differ_only_in_the_data_keys():
     assert e3sm["run_remap"] is False and "remap" not in imerg
     # the model has no 29 February, the observations have one
     assert (e3sm["calendar"], imerg["calendar"]) == ("noleap", "standard")
+
+
+def test_the_healpix_template_differs_from_the_e3sm_template_only_in_the_input_and_the_healpix_masks(tmp_path):
+    # the same thresholds and steps: the input (a local Zarr store), its variables and the masks on the HEALPix grid differ
+    healpix, e3sm = (yaml.safe_load(_read(p)) for p in (HEALPIX_TEMPLATE, TEMPLATE))
+    assert {k for k in set(healpix) | set(e3sm) if healpix.get(k) != e3sm.get(k)} == {
+        "input_format", "healpix_path", "healpix_basename", "clouddata_path", "databasename", "clouddata_subdir_format", "olr_varname", "pcp_varname",
+        "pcp_convert_factor", "clouddatasource", "calendar", "run_remap", "remap", "run_remap_healpix", "overwrite_zarr", "zarr_format",
+        "chunksize_time", "chunksize_lat", "chunksize_lon", "chunksize_cell", "zarr_output_presets"}
+    assert healpix["input_format"] == "zarr" and healpix["pcp_convert_factor"] == 3600.0 and healpix["calendar"] == "standard"
+    # --input-dir is the folder of the store in every job; the stats job writes the HEALPix masks, the track jobs do not
+    jobs = _campaign(tmp_path, template=HEALPIX_TEMPLATE)
+    for job in jobs:
+        config = load_config(job["config"], make_dirs=False)
+        assert "INPUT_DIR" not in config["healpix_path"] and config["healpix_path"].endswith("/")
+        assert bool(config["run_remap_healpix"]) is (job["kind"] == "stats")
 
 
 def test_the_scream_template_is_the_e3sm_template_with_the_remap_step_on():

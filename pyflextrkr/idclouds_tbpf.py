@@ -184,8 +184,12 @@ def idclouds_tbpf(
         time_pd = pd.to_datetime(time_coord.dt.strftime("%Y-%m-%dT%H:%M:%S").item())
         # Drop lat/lon coordinates from input_data to avoid conflicts during isel
         input_data_dropped = input_data.drop_vars([y_coordname, x_coordname], errors='ignore')
+        # The HEALPix pixel dimension: 'cell' in most stores, another name (e.g. 'healpix_index') in others; the variables of one time have no other
+        cell_dimname = config.get('cell_dimname', None)
+        if cell_dimname is None:
+            cell_dimname = 'cell' if 'cell' in input_data.dims else input_data[pcp_varname].dims[-1]
         # Remap DataSet to lat/lon grid, expand time dimension so it has dimensions [time, y, x]
-        rawdata = input_data_dropped.isel(cell=pix).expand_dims({time_dimname:[time_pd]})
+        rawdata = input_data_dropped.isel({cell_dimname: pix}).expand_dims({time_dimname:[time_pd]})
 
     # NetCDF format
     elif input_format.lower() == "netcdf":
