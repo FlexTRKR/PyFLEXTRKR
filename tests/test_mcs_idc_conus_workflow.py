@@ -115,7 +115,12 @@ def test_regridding_fails_if_an_hour_has_no_file(tmp_path, monkeypatch):
     module.main()
 
 
-@pytest.mark.skipif(not (shutil.which('bash') and shutil.which('rsync')), reason='needs bash and rsync')
+def has_bash4():
+    """True if bash is version 4 or later: settings.sh uses associative arrays, which the bash 3.2 of macOS does not have."""
+    return bool(shutil.which('bash')) and subprocess.run(['bash', '-c', '[ "${BASH_VERSINFO[0]}" -ge 4 ]']).returncode == 0
+
+
+@pytest.mark.skipif(not (has_bash4() and shutil.which('rsync')), reason='needs bash 4 or later and rsync')
 def test_copy_needs_configs_and_sets_the_root_path(tmp_path):
     """copy_to_cfs.sh stops without a config; with one the copy has the new root_path and tracking/ is left out."""
     out = tmp_path / 'run' / 'mrms' / '2021'
