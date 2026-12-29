@@ -137,6 +137,7 @@ mcs_tb_split_duration:  12  # [hour] Tb tracks smaller or equal to this length w
 mcs_tb_merge_duration:  12  # [hour] Tb tracks smaller or equal to this length will be included with the MCS merges into
 mcs_tb_gap: 1  # [unitless] Allowable temporal gap in Tb data for MCS area threshold
 # MCS PF parameters
+robustmcs_definition: feng21  # definition of the robust MCS (feng21 = Feng et al. (2021)), see docs/tbpf_mcs_workflow.md
 mcs_pf_majoraxis_thresh:  100  # [km] MCS PF major axis length lower limit
 max_pf_majoraxis_thresh:  1800  # [km] MCS PF major axis length upper limit
 mcs_pf_durationthresh:  4  # [hour] PF minimum length of mcs

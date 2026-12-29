@@ -40,7 +40,7 @@ setuptools.setup(
     entry_points={"console_scripts": ["rowsdump=pyflextrkr.rowsdump:main"]},
     project_urls={
         "Bug Tracker": "https://github.com/FlexTRKR/PyFLEXTRKR/issues",
-        "Documentation": "https://github.com/FlexTRKR/PyFLEXTRKR",
+        "Documentation": "https://flextrkr.github.io/PyFLEXTRKR/",
         "Source Code": "https://github.com/FlexTRKR/PyFLEXTRKR",
     },
 )

@@ -164,7 +164,7 @@ quicklook plots and animations were produced.
 export PYFLEXTRKR_TEST_DATA=/pscratch/sd/f/feng045/demo
 
 # Run the demo first, then validate its outputs:
-bash config/demo_cell_nexrad.sh
+bash demos/demo_cell_nexrad.sh
 python -m pytest tests/test_regression_local.py -v
 ```
 

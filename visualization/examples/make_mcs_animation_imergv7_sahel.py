@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 r"""
-MCS tracking animation of the Sahel demo (config/demo_mcs_imergv7_sahel.sh): GPM IMERG V07B Tb (top panel) and precipitation with the tracked
+MCS tracking animation of the Sahel demo (demos/demo_mcs_imergv7_sahel.sh): GPM IMERG V07B Tb (top panel) and precipitation with the tracked
 MCSs shaded (bottom panel) of 22-23 August 2025 over the Sahel (0-30N, 20W-60E), as an mp4 (and a GIF with --set gif_width=...). A white halo around the track paths, symbols
 and numbers keeps them readable on both fields. The sample data are cropped to the map, so no --extent and no --subset are needed; the figure
 size follows the shape of the map (no --figsize needed).
@@ -37,7 +37,7 @@ layout = 'top_bottom'
 # The 2 days of the demo
 start_date = "2025-08-22T00"
 end_date = "2025-08-24T00"
-# The config file that config/demo_mcs_imergv7_sahel.sh writes
+# The config file that demos/demo_mcs_imergv7_sahel.sh writes
 # Another config file without editing this script: --set config_file=/path/to/config.yml
 config_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'config', 'config_mcs_demo.yml')
 time_format = 'yyyymodd_hhmmss'

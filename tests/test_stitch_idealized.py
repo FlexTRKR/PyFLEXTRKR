@@ -1,5 +1,5 @@
 """
-Stitching of track numbers on the idealized demo data (config/demo_mcs_tbpf_idealized.sh): four small scenarios of hourly Tb +
+Stitching of track numbers on the idealized demo data (demos/demo_mcs_tbpf_idealized.sh): four small scenarios of hourly Tb +
 precipitation fields (19-26 frames each) with merging, splitting and dissipating systems. idfeature and tracksingle run on each
 scenario (seconds); then the tracks of the periods between the cuts are stitched and compared with a single gettracks run
 over all frames, for every single cut and a sample of pairs of cuts. A variant removes the files around one frame so that two periods

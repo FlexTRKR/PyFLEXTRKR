@@ -17,13 +17,12 @@ code, with their old defaults): [old script -> new command](../docs/visualizatio
 | **Convective cells** | `plot_cell_tracks.py`, `examples/make_cell_animation_nexrad.py` | composite reflectivity or echo-top height with the cell outlines, paths (colored by lifetime), numbers, radar range rings and azimuth lines; optionally the terrain, one outline color per track, only long-lived cells, cities and other radars; mp4 | ![](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/cell_refl.png) | [cell_maps.md](../docs/visualization/cell_maps.md) |
 | **Generic features** | `plot_generic_tracks.py` | any 2-D field (Z500 anomaly, vorticity, stream function) with the tracked features | ![](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/generic_z500.png) | [generic_maps.md](../docs/visualization/generic_maps.md) |
 | **x / y domains** | `plot_cartesian_tracks.py` | idealized simulations and cold pools without a map, periodic boundaries | ![](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/cartesian_pbc.png) | [cartesian_maps.md](../docs/visualization/cartesian_maps.md) |
-| **MCS-IDC** (PyFLEXTRKR) | `examples/plot_mcs-idc_tracks.py` | MCS-IDC runs (`track_idc: True`): Tb and radar reflectivity with the MCS (outline, shaded mask, path, number) and the IDC (isolated deep convection, thin lines); PNG per hour, mp4 | | [mcs_maps.md](../docs/visualization/mcs_maps.md#mcs-and-isolated-deep-convection-mcs-idc-runs) |
-| **IDL FLEXTRKR MCS-IDC** | `idl/plot_idl_mcsidc_tracks.py`, `idl/make_idl_mcsidc_animation_mrms.py`, `idl/make_idl_mcsidc_slurm_tasks.py` (Slurm job array of monthly mp4 files) | for the files of the old IDL FLEXTRKR US MCS-IDC tracking (no config file): Tb and radar reflectivity with the MCS as in the Tb + precipitation maps (magenta outline on Tb, shaded mask on reflectivity, purple path, number) and the IDC (isolated deep convection, thin lines); PNG per hour, mp4 | ![](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/idl_mcsidc_mrms_icon.png) | [idl_flextrkr_mcsidc_maps.md](../docs/visualization/idl_flextrkr_mcsidc_maps.md) |
+| **MCS-IDC maps** | `examples/plot_mcs-idc_tracks.py` | MCS and isolated deep convection (IDC) from a Tb + 3D radar run (`track_idc: True`): Tb and radar reflectivity with the MCS (outline, shaded mask, path, number) and the IDC (thin lines); PNG per hour, mp4 | ![](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/mcs_idc_mrms_20250614_12utc_icon.png) | [mcs_idc_maps.md](../docs/visualization/mcs_idc_maps.md) (the older IDL data set: [`idl/`](idl)) |
 | **Batch examples** | `examples/` | shell and Slurm examples that make many quicklooks, and monthly mp4 files | | [examples/](examples) |
 
 ## More MCS looks
 
-More kinds of MCS maps, each as an animation with a wrapper script in [`examples/`](examples) (the animations are made from the demo outputs, `bash config/demo_*.sh`
+More kinds of MCS maps, each as an animation with a wrapper script in [`examples/`](examples) (the animations are made from the demo outputs, `bash demos/demo_*.sh`
 makes the tracking and the config file that the wrapper reads). The parameters are variables at the top of each wrapper; `--set NAME=VALUE` changes one
 ([how the wrappers work](../docs/visualization/mcs_maps.md#animations); the wrappers make the mp4; a GIF is opt-in with `--set gif_width=480 --set gif_duration=8` (each GIF here is 1.6-2.3 MB: 16 frames); the video settings and the GIF sizes are tested in [animations.md](../docs/visualization/animations.md#gif-for-the-readme)).
 
@@ -42,11 +41,11 @@ makes the tracking and the config file that the wrapper reads). The parameters a
 ![Himawari Tb only](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/mcs_himawari_tb.gif)
 
 **Tb + precipitation on 2 panels over the Sahel** (IMERG V07B, 22-23 August 2025; the sample data are cropped to the map, so no `--extent`; white track halo): [`examples/make_mcs_animation_imergv7_sahel.py`](examples/make_mcs_animation_imergv7_sahel.py)
-with the demo [`config/demo_mcs_imergv7_sahel.sh`](../config/demo_mcs_imergv7_sahel.sh).
+with the demo [`demos/demo_mcs_imergv7_sahel.sh`](../demos/demo_mcs_imergv7_sahel.sh).
 
 ## Convective cells on a square map
 
-The NEXRAD demo (`config/demo_cell_nexrad.sh`, KHGX) on a square map of 2 x 105 km around the radar, LambertConformal centered on it so that the range circles are round, with the coastline and the state borders
+The NEXRAD demo (`demos/demo_cell_nexrad.sh`, KHGX) on a square map of 2 x 105 km around the radar, LambertConformal centered on it so that the range circles are round, with the coastline and the state borders
 (1 point, gray), and its animation: [`examples/make_cell_animation_nexrad.py`](examples/make_cell_animation_nexrad.py) (the mp4; `--set gif_width=800` also makes the GIF), options and details in [cell_maps.md](../docs/visualization/cell_maps.md#a-square-map-around-the-radar-nexrad).
 
 ![NEXRAD cell tracking](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/cell_nexrad.png)
@@ -76,7 +75,7 @@ The track style on the Sahel (22 August 2025, 20:30 UTC; the commands are in [op
 
 ## Quick start
 
-After a demo (`bash config/demo_mcs_imerg.sh` runs the tracking and makes the quicklooks; the plot command is its last step), or for any tracking output with its config:
+After a demo (`bash demos/demo_mcs_imerg.sh` runs the tracking and makes the quicklooks; the plot command is its last step), or for any tracking output with its config:
 
 ```bash
 cd <repository>/config                      # the demo scripts run from here; a config path from anywhere works
@@ -101,8 +100,8 @@ python ../visualization/plot_cartesian_tracks.py -s 2020-01-01T00 -e 2020-01-02T
 
 # an animation (the parameters are the variables at the top of the file, or --set NAME=VALUE)
 python examples/make_mcs_animation.py --set start_date=2025-01-01T00 --set end_date=2025-01-03T00 --set n_workers=32 --set fig_root=/path/to/figures/
-python examples/make_mcs_animation_imerg_1panel.py --set n_workers=32      # after bash config/demo_mcs_imerg.sh
-python examples/make_cell_animation_nexrad.py --set n_workers=32      # after bash config/demo_cell_nexrad.sh; add --set map_half_width_km=80 for a smaller map
+python examples/make_mcs_animation_imerg_1panel.py --set n_workers=32      # after bash demos/demo_mcs_imerg.sh
+python examples/make_cell_animation_nexrad.py --set n_workers=32      # after bash demos/demo_cell_nexrad.sh; add --set map_half_width_km=80 for a smaller map
 
 # an mp4 (and a GIF) from PNG files that are already plotted (a directory, a quoted pattern or a list of files); --print_command shows the ffmpeg commands
 python pngs_to_animation.py 'frames/mcs_tbpf_*.png' movie.mp4 --playback_fps 2 --gif_width 480 --gif_duration 8
@@ -120,7 +119,7 @@ Without `--output` the figures go to `quicklooks_trackpaths/` in the pixel-level
 | `plot_generic_tracks.py` | generic feature maps of any 2-D field |
 | `plot_cartesian_tracks.py` | x / y domain maps (`--product tbpf` or `field`) |
 | `pngs_to_animation.py` | PNG files that are already plotted -> mp4 (and GIF) with the video settings of the wrappers (`playback_fps`, `video_quality`, ...); `--print_command` prints the plain ffmpeg commands |
-| `examples/` | the animation wrappers (parameter block -> the plot command -> mp4, and a GIF with `--set gif_width=...`; any variable of the block, e.g. `--set config_file=/path/to/config.yml`, is set with `--set NAME=VALUE`; the PNG files and the animation go to `{root_path}/quicklooks_trackpaths/` of the tracking config file, like the demo scripts): `make_mcs_animation.py` (the global Robinson animation), `make_mcs_animation_wrf_tbze.py`, `make_mcs_animation_imerg_1panel.py`, `make_mcs_animation_himawari_tb.py`, `make_mcs_animation_imergv7_sahel.py` (the animations above), `make_cell_animation_nexrad.py` (the cells of the NEXRAD demo on a square map with round range circles: `python examples/make_cell_animation_nexrad.py` after `bash config/demo_cell_nexrad.sh`); batch examples: `plot_*quicklooks*.sh` (set the `/path/to/...` variables), `make_mcs_quicklook_slurm_tasks.py` (task list and Slurm job array of the quicklooks of several years), `make_gridrad_mcstracks_animation.py` (one mp4 per month); `compare_x264_presets.py` and `compare_gif_settings.py` (size and quality of the mp4 for each x264 preset / CRF, and of the GIF for each palette / dither, on your frames) |
+| `examples/` | the animation wrappers (parameter block -> the plot command -> mp4, and a GIF with `--set gif_width=...`; any variable of the block, e.g. `--set config_file=/path/to/config.yml`, is set with `--set NAME=VALUE`; the PNG files and the animation go to `{root_path}/quicklooks_trackpaths/` of the tracking config file, like the demo scripts): `make_mcs_animation.py` (the global Robinson animation), `make_mcs_animation_wrf_tbze.py`, `make_mcs_animation_imerg_1panel.py`, `make_mcs_animation_himawari_tb.py`, `make_mcs_animation_imergv7_sahel.py` (the animations above), `make_cell_animation_nexrad.py` (the cells of the NEXRAD demo on a square map with round range circles: `python examples/make_cell_animation_nexrad.py` after `bash demos/demo_cell_nexrad.sh`); batch examples: `plot_*quicklooks*.sh` (set the `/path/to/...` variables), `make_mcs_quicklook_slurm_tasks.py` (task list and Slurm job array of the quicklooks of several years), `make_gridrad_mcstracks_animation.py` (one mp4 per month); `compare_x264_presets.py` and `compare_gif_settings.py` (size and quality of the mp4 for each x264 preset / CRF, and of the GIF for each palette / dither, on your frames) |
 
 The documentation is in [`../docs/visualization`](../docs/visualization): [structure.md](../docs/visualization/structure.md) (call chains, where to change what),
 [options.md](../docs/visualization/options.md), one page per family, [global_mcs_animation.md](../docs/visualization/global_mcs_animation.md),

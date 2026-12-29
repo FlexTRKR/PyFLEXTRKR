@@ -348,7 +348,7 @@ pixel_path_name: 'mcstracking'
 
 @pytest.mark.parametrize("library", [mcs_animation, cell_animation], ids=['mcs', 'cell'])
 def test_the_default_folder_of_the_frames_and_the_animation_is_the_one_of_the_demo_scripts(library, tmp_path):
-    """No fig_root: the PNG files and the animation go to {root_path}/quicklooks_trackpaths/ of the config file (config/demo_*.sh: quicklook_dir)."""
+    """No fig_root: the PNG files and the animation go to {root_path}/quicklooks_trackpaths/ of the config file (demos/demo_*.sh: quicklook_dir)."""
     params = dict(start_date='2025-01-01T00', end_date='2025-01-02T00', config_file=write_config(tmp_path))
     p = library.complete_parameters(params)
     assert p['figdir'] == p['animation_dir'] == f'{tmp_path}/run/quicklooks_trackpaths/'

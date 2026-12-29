@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 r"""
-Make the sample data of the Sahel Tb + IMERG V07 demo (config/demo_mcs_imergv7_sahel.sh, tar file gpm_tb_imergv7_sahel.tar.gz): hourly files of
+Make the sample data of the Sahel Tb + IMERG V07 demo (demos/demo_mcs_imergv7_sahel.sh, tar file gpm_tb_imergv7_sahel.tar.gz): hourly files of
 brightness temperature and precipitation over the Sahel (0-30N, 20W-60E, 0.1 degree) for 22-23 August 2025, and the land-sea mask of the same box.
 
 Where the data come from. The combined Tb + IMERG V07B files (/global/cfs/cdirs/wcm_shr/gsharing/MCS_Global/IR_IMERG_Combined_V07B/2025/merg_YYYYMMDDHH_10km-pixel.nc)

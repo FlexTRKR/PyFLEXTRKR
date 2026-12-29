@@ -52,6 +52,6 @@ sleep 10
 
 # Run Python
 cd /global/homes/f/feng045/program/PyFLEXTRKR
-python ./runscripts/run_mcs_tbpf.py ./config/config_imerg_mcs_tbpf_example.yml $scheduler_file
+python ./runscripts/run_mcs_tbpf_unified.py ./config/config_imerg_mcs_tbpf_example.yml $scheduler_file
 
 date

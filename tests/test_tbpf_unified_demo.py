@@ -109,7 +109,7 @@ class DemoRunner:
         config_path = os.path.join(self.workdir, case, f"config_{variant}.yml")
         with open(config_path, "w") as f:
             f.write(self.config_text(case, root, variant))
-        runscript = os.path.join(REPO, "runscripts", script if variant == "legacy" else "run_mcs_tbpf_unified.py")
+        runscript = os.path.join(REPO, "runscripts", os.path.join("legacy", script) if variant == "legacy" else "run_mcs_tbpf_unified.py")
         with open(os.path.join(self.workdir, case, f"log_{variant}.txt"), "w") as log:
             result = subprocess.run([sys.executable, runscript, config_path], cwd=CONFIG_DIR, stdout=log, stderr=subprocess.STDOUT)
         assert result.returncode == 0, f"{case} {variant}: exit code {result.returncode}, see {self.workdir}/{case}/log_{variant}.txt"

@@ -1,7 +1,7 @@
 """
 Checks of the markdown documentation (README.md, UserGuide.md, AnalysisGallery.md, docs/, visualization/): the images are hosted as assets of the
 release `docs-assets` of FlexTRKR/PyFLEXTRKR, not in the repository (the clone stays the size of the code), so the only remote image URLs allowed
-start with that release URL; every relative link target exists; and every table row has as many cells as its header (markdownlint MD056: a `|` inside
+start with that release URL (and the status badges); every relative link target exists; and every table row has as many cells as its header (markdownlint MD056: a `|` inside
 a code span splits a cell in GitHub markdown, write the alternatives in words or escape the pipe). No network is used.
 """
 import os
@@ -12,6 +12,8 @@ import pytest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RELEASE_URL = 'https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/'
+# Badges of the README: the only other remote images
+BADGE_URLS = ('https://img.shields.io/',)
 SKIP = ('tmp/', 'deleteme/', 'benchmarks/')
 
 
@@ -47,7 +49,7 @@ def test_the_images_are_release_assets_of_the_docs_assets_release():
             for m in IMAGE.finditer(line):
                 url = m.group(1) or m.group(2)
                 if re.match(r'https?://', url):
-                    if not url.startswith(RELEASE_URL):
+                    if not url.startswith((RELEASE_URL,) + BADGE_URLS):
                         bad.append(f'{path}:{number}: {url}')
                 elif not os.path.exists(os.path.normpath(os.path.join(REPO, os.path.dirname(path), url))):
                     bad.append(f'{path}:{number}: {url} (no such file)')

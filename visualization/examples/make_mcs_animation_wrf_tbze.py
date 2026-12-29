@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 r"""
-MCS tracking animation of the WRF demo (config/demo_mcs_wrf_tbradar.sh): Tb and radar reflectivity of 2 days on 2 panels side
+MCS tracking animation of the WRF demo (demos/demo_mcs_wrf_tbradar.sh): Tb and radar reflectivity of 2 days on 2 panels side
 by side, as an mp4 (and a GIF with --set gif_width=...). The WRF data are on a Lambert conformal grid and are shown with that projection; the map is
 the domain of the data (no --extent and no --subset needed).
 
@@ -36,7 +36,7 @@ layout = 'left_right'
 # 2 of the 4 days of the demo, the time with the most MCSs
 start_date = "2015-05-07T00"
 end_date = "2015-05-08T23"
-# The config file that config/demo_mcs_wrf_tbradar.sh writes
+# The config file that demos/demo_mcs_wrf_tbradar.sh writes
 # Another config file without editing this script: --set config_file=/path/to/config.yml
 config_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'config', 'config_mcs_demo.yml')
 time_format = 'yyyymodd_hhmmss'

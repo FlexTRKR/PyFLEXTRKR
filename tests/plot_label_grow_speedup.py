@@ -26,7 +26,7 @@ Demos supported
 Parallelism
 -----------
   --n_workers N (default 1 = serial) times frames concurrently via a Dask
-  LocalCluster (same pattern as runscripts/run_mcs_tbpf.py: one worker process
+  LocalCluster (same pattern as runscripts/legacy/run_mcs_tbpf.py: one worker process
   each, threads_per_worker=1). For a given frame, BFS and EDT always run
   back-to-back in the *same* worker, so the BFS/EDT speedup ratio for that
   frame stays a fair comparison; what gets noisier as n_workers grows is the
@@ -407,7 +407,7 @@ def time_methods(frames, demo_spec, outdir, n_workers=1):
 
     n_workers>1: frames are distributed across a Dask LocalCluster (one
     worker process each, threads_per_worker=1, matching
-    runscripts/run_mcs_tbpf.py's own LocalCluster usage). Per-frame results
+    runscripts/legacy/run_mcs_tbpf.py's own LocalCluster usage). Per-frame results
     are only available after the whole batch completes (worker print()
     output isn't reliably visible from the driver process), so progress is
     printed all at once afterward, re-sorted by frame name for a

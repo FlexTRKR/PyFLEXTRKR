@@ -62,7 +62,7 @@ srun --ntasks=$ntasks --ntasks-per-node=$SLURM_NTASKS_PER_NODE \
 sleep 10
 
 # Run Python
-python /global/homes/f/feng045/program/PyFLEXTRKR-dev/runscripts/run_mcs_tbpf_mcsmip.py \
+python /global/homes/f/feng045/program/PyFLEXTRKR-dev/runscripts/run_mcs_tbpf_unified.py \
     /global/homes/f/feng045/program/PyFLEXTRKR-dev/config/config_mcs_tbpf_scream_healpix9.yml \
     $scheduler_file
 
