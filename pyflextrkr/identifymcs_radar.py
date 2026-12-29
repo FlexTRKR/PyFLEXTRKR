@@ -16,6 +16,7 @@ This module has no dask import and no I/O side effects in its helper
 functions, so the core logic is directly unit-testable with synthetic data
 (see tests/test_identifymcs_radar_synthetic.py).
 """
+import functools
 import os
 import sys
 import time
@@ -313,8 +314,89 @@ def resolve_fragment_roots(parent_idx, is_fragment):
     return root_idx, is_fragment_resolved
 
 
+def split_fallback_parents(track_lifetime_hr, start_split_tracknumber, is_protected, split_duration_thresh):
+    """
+    The second choice of parent of every track: the track it splits from.
+
+    A short track that merges into one track and splits from another is a candidate for the one it merges into
+    (find_mergesplit_parents). If it cannot be folded there, release_noncoexisting_fragments tries the one it splits from.
+
+    Args:
+        track_lifetime_hr, start_split_tracknumber, is_protected, split_duration_thresh:
+            As find_mergesplit_parents.
+
+    Returns:
+        split_parent_idx: 1D np.array(int)
+            0-based index of the track it splits from, -1 for a track that is protected, too long or has no such link.
+    """
+    number = np.nan_to_num(np.asarray(start_split_tracknumber, dtype=float), nan=0)
+    allowed = (~is_protected) & (track_lifetime_hr < split_duration_thresh) & (number > 0)
+    return np.where(allowed, number - 1, -1).astype(np.int64)
+
+
+def fold_coexisting_fragments(parent_idx, link_type, is_fragment, valid_times, split_parent_idx=None):
+    """
+    Decide which candidate fragments are folded into their root track: only those whose time points are all time points of the root.
+
+    The other candidates are released (they stay tracks of their own), or first tried with the track they split from. Such a change
+    gives the tracks that are linked to them another root, so the candidates are not changed all at once. In every pass only
+    those are changed that have no other failing candidate on the way to their root: their root is final. All the others are tested again
+    in the next pass with their new root. Example: A merges into B, and B into the MCS M. A and B both last longer than M, and A lives
+    completely within B. B is released first; A is then tested with B and is folded into it.
+
+    Every pass changes at least one candidate, and a candidate changes at most twice (to its split link, then released), so the loop ends.
+
+    Args:
+        parent_idx, link_type, is_fragment: 1D arrays [n_tracks]
+            From find_mergesplit_parents.
+        valid_times: function(int) -> frozenset
+            The base times of a track.
+        split_parent_idx: 1D np.array(int) (default: None = no second choice)
+            From split_fallback_parents.
+
+    Returns:
+        parent_idx, link_type, root_idx, is_fragment_resolved, n_released:
+            See release_noncoexisting_fragments.
+    """
+    parent_idx, link_type, is_fragment = parent_idx.copy(), link_type.copy(), is_fragment.copy()
+    # A track can be moved to its split link once, if it was a candidate by its merge link
+    can_move = np.zeros(len(parent_idx), dtype=bool) if split_parent_idx is None else (link_type == 'merge') & (split_parent_idx >= 0)
+    n_released = 0
+    while True:
+        # The root of every candidate with the present links, and the candidates with times that the root does not have
+        root_idx, is_fragment_resolved = resolve_fragment_roots(parent_idx, is_fragment)
+        fails = np.zeros(len(parent_idx), dtype=bool)
+        for i in np.flatnonzero(is_fragment_resolved):
+            fails[i] = not valid_times(i) <= valid_times(int(root_idx[i]))
+        if not fails.any():
+            break
+        # Loop over the failing candidates: those with no other failing one between them and their root
+        change = []
+        for i in np.flatnonzero(fails):
+            above = parent_idx[i]
+            while is_fragment_resolved[above] and not fails[above]:
+                above = parent_idx[above]
+            if not is_fragment_resolved[above]:
+                change.append(i)
+        # Move them to the track they split from, or release them
+        for i in change:
+            if can_move[i]:
+                parent_idx[i], link_type[i], can_move[i] = split_parent_idx[i], 'split', False
+            else:
+                parent_idx[i], link_type[i], is_fragment[i] = -1, '', False
+                n_released += 1
+
+    # A candidate that is not resolved is the anchor of a circle of links: it is kept as a track too, so it counts as released
+    n_released += int(np.count_nonzero(is_fragment & ~is_fragment_resolved))
+    # Only resolved fragments keep a link (also covers a cycle-breaking anchor,
+    # which resolve_fragment_roots forces to be a kept track)
+    parent_idx[~is_fragment_resolved] = -1
+    link_type[~is_fragment_resolved] = ''
+    return parent_idx, link_type, root_idx, is_fragment_resolved, n_released
+
+
 def release_noncoexisting_fragments(
-        parent_idx, link_type, is_fragment, basetime_full,
+        parent_idx, link_type, is_fragment, basetime_full, split_parent_idx=None,
 ):
     """
     Keep a candidate fragment only if all of its time points can be painted
@@ -328,64 +410,30 @@ def release_noncoexisting_fragments(
     is dropped from the output, those pixels would end up in no track at all.
     Releasing such a fragment keeps every feature in some track.
 
-    Releasing a track changes the root of any chain that passed through it, so
-    the check is repeated until no more fragments are released. Each pass can
-    only shrink the fragment set, so the loop terminates.
+    See fold_coexisting_fragments for the order of the tests.
 
     Args:
         parent_idx, link_type, is_fragment: 1D arrays, from
             find_mergesplit_parents.
         basetime_full: 2D np.array [n_tracks, max_trackduration]; 0 or NaN =
             no data (same convention as attach_fragments).
+        split_parent_idx: 1D np.array(int) (default: None = no second choice)
+            From split_fallback_parents: tried before a merge candidate is released.
 
     Returns:
         parent_idx: 1D np.array(int), -1 for every track that is not a fragment.
         link_type: 1D np.array(str), '' for every track that is not a fragment.
         root_idx: 1D np.array(int), from resolve_fragment_roots (final).
         is_fragment_resolved: 1D bool np.array, final fragment flags.
-        n_released: int, number of candidate fragments kept as standalone tracks.
+        n_released: int, number of candidate fragments kept as standalone tracks (also those that end a circle of links).
     """
-    parent_idx = parent_idx.copy()
-    link_type = link_type.copy()
-    is_fragment = is_fragment.copy()
+    @functools.lru_cache(maxsize=None)
+    def valid_times(i):
+        """The base times of track i (int) that are not 0 and not NaN, as a frozenset."""
+        row = basetime_full[i, :]
+        return frozenset(row[(row != 0) & (~np.isnan(row))].tolist())
 
-    valid_cache = {}
-
-    def _valid_times(i):
-        """
-        The valid base times of track i (not 0, not NaN), computed once and kept.
-
-        Args:
-            i: int
-                Track index.
-
-        Returns:
-            times: numpy array of float
-        """
-        if i not in valid_cache:
-            row = basetime_full[i, :]
-            valid_cache[i] = row[(row != 0) & (~np.isnan(row))]
-        return valid_cache[i]
-
-    n_released = 0
-    while True:
-        root_idx, is_fragment_resolved = resolve_fragment_roots(parent_idx, is_fragment)
-        released = [
-            i for i in np.where(is_fragment_resolved)[0]
-            if not np.all(np.isin(_valid_times(i), _valid_times(int(root_idx[i]))))
-        ]
-        if len(released) == 0:
-            break
-        is_fragment[released] = False
-        parent_idx[released] = -1
-        link_type[released] = ''
-        n_released += len(released)
-
-    # Only resolved fragments keep a link (also covers a cycle-breaking anchor,
-    # which resolve_fragment_roots forces to be a kept track)
-    parent_idx[~is_fragment_resolved] = -1
-    link_type[~is_fragment_resolved] = ''
-    return parent_idx, link_type, root_idx, is_fragment_resolved, n_released
+    return fold_coexisting_fragments(parent_idx, link_type, is_fragment, valid_times, split_parent_idx)
 
 
 def attach_fragments(
@@ -830,6 +878,7 @@ def identifymcs_radar(config):
     # Fragments that do not fully coexist with their root stay as standalone tracks
     parent_idx, link_type, root_idx, is_fragment_resolved, n_released = release_noncoexisting_fragments(
         parent_idx, link_type, is_fragment, basetime_2d,
+        split_parent_idx=split_fallback_parents(track_lifetime_hr, start_split_tracknumber, is_mcs, mcs_split_duration),
     )
     if n_released > 0:
         logger.info(f"{n_released} merge/split candidate(s) kept as standalone tracks: "

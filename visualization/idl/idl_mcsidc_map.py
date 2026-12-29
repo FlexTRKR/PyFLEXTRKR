@@ -36,7 +36,7 @@ from pyflextrkr.visualization.mapcore import (
 from pyflextrkr.visualization.masks import make_perimeter_structure, label_perimeter, calc_track_center
 from pyflextrkr.visualization.pixelio import get_data_extent, find_subset_window, make_figure_name
 from pyflextrkr.visualization.trackdraw import halo_effects, draw_perimeter
-from pyflextrkr.visualization.mcs_map import figure_layout
+from pyflextrkr.visualization.mcs_map import figure_layout, opaque_cmap
 
 # Drawing order (zorder): shaded MCS mask < data < IDC outline < MCS outline < IDC paths < MCS paths < initiation circles < numbers
 Z_MASK = 2.0
@@ -319,7 +319,7 @@ def plot_map(pixel_dict, plot_info, map_info, track_dict):
             cmaps {'tb_cmap', 'var2_cmap', 'tn_cmap' (the colormap of the shaded MCS masks)}, titles {'tb_title', 'var2_title'},
             cblabels {'tb_label', 'var2_label'}, cbticks {'tb_ticks', 'var2_ticks'}, fontsize, dpi, figsize, suptitle, figname,
             map_resolution,
-            optional: tn_alpha (0.7, transparency of the shaded masks), map_aspect ('equal'), cbar_thickness, margins_in,
+            optional: tn_alpha (0.7, lightness of the shaded masks, as a transparency on white), map_aspect ('equal'), cbar_thickness, margins_in,
             show_tracknumbers / show_tracknumbers2 (True) and the track style keys listed in draw_objects
         map_info: dictionary
             map_extent, lonv, latv, draw_land, draw_border, draw_state, draw_river, map_feature_styles, projection,
@@ -398,9 +398,12 @@ def plot_map(pixel_dict, plot_info, map_info, track_dict):
     # reflectivity (no echo, <= the lowest level, is not drawn), with the tracks
     setup_map_axes(ax2, proj, data_proj, map_info, plot_info, ext_lon0, ext_lon1, titles['var2_title'])
     tn_cmap = plt.get_cmap(cmaps['tn_cmap'])
+    # (a long period can have more MCS than the colormap has colors: use as many colors as there are levels)
+    tn_cmap = tn_cmap.resampled(len(levels['tn_levels'])) if len(levels['tn_levels']) > tn_cmap.N else tn_cmap
     tn_norm = mpl.colors.BoundaryNorm(levels['tn_levels'], ncolors=tn_cmap.N, clip=True)
-    ax2.pcolormesh(lon, lat, np.ma.masked_invalid(pixel_dict['mcs_mask']), norm=tn_norm, cmap=tn_cmap, transform=data_proj,
-                   zorder=Z_MASK, alpha=plot_info.get('tn_alpha', 0.7))
+    # The light colors of tn_alpha as opaque colors: real transparency gives curved lines in the shading
+    tn_cmap = opaque_cmap(tn_cmap, plot_info.get('tn_alpha', 0.7))
+    ax2.pcolormesh(lon, lat, np.ma.masked_invalid(pixel_dict['mcs_mask']), norm=tn_norm, cmap=tn_cmap, transform=data_proj, zorder=Z_MASK)
     cmap = plt.get_cmap(cmaps['var2_cmap'])
     norm = mpl.colors.BoundaryNorm(levels['var2_levels'], ncolors=cmap.N, clip=True)
     var2_masked = np.ma.masked_where(~np.isfinite(pixel_dict['var2']) | (pixel_dict['var2'] <= min(levels['var2_levels'])),

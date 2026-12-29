@@ -91,6 +91,9 @@ def test_small_helpers():
     assert max(F.nice_ticks(41.7)) <= 41.7
     assert F.slug("E3SM ne120 2009") == "e3sm_ne120_2009" and F.slug("IMERG V07B (2019)") == "imerg_v07b_2019"
     assert F.counts_text(campaign_json()) == "8,760 frames, 1.18 million tracks, 41,000 Tb MCS, 7,600 robust MCS" and F.counts_text({}) == ""
+    # MCS-IDC: the two types apart; a small campaign has two decimals
+    assert F.counts_text({"counts": {"identifymcs_mcs_tb": 900, "robustmcs_mcs_robust": 60, "robustmcs_idc": 50}}) == "10 MCS, 50 IDC"
+    assert F.nh_text(0.04, 1.6) == "0.04" and F.nh_text(0.04, 5.7) == "0.0"
     assert F.text_color("#2a78d6") == "#ffffff" and F.text_color("#eda100") == "#0b0b0b"
 
 

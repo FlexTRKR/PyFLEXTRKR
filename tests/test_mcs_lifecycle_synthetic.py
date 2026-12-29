@@ -774,6 +774,19 @@ class TestSinglePassLifecycle:
             assert mature_segments(stage) == segments
         assert _stage_at(t, stage, 6.25) == STAGE_DECAY                              # gap 0: the stretch between the segments
 
+    def test_missing_samples_split_the_mature_stage_like_a_stretch_without_the_system(self):
+        """Hourly samples that are all mature from the second one, with 1 or 2 hours without data (a missing input file) after hour 4."""
+        for missing, segments in ((0, 1), (1, 1), (2, 2)):
+            t = np.concatenate([np.arange(5.0), np.arange(5.0, 10.0) + missing])
+            full = np.full(t.size, 5000.0)
+            stage, cycle, index, _, _ = classify_lifecycle_single(full, np.full(t.size, 150.0), full, 1.0,
+                                                                  dict(SINGLE_PARAMS, mcs_lifecycle_gap_hour=1.0), time_hours=t)
+            # No sample lies between the two segments: the stages are the same, the cycle tells them apart
+            assert (stage[1:] == STAGE_MATURE).all() and stage[0] == STAGE_GENESIS and index[3] == 1
+            assert mature_segments(stage, cycle) == segments and cycle.tolist() == [1] * 5 + [segments] * 5
+        # Without missing samples both counts are the same
+        assert mature_segments([2, 4, 4, 5, 4], [1, 1, 1, 1, 2]) == mature_segments([2, 4, 4, 5, 4]) == 2 and mature_segments([], []) == 0
+
     def test_a_real_dissipation_gives_two_mature_segments_and_the_line_between_is_redeveloping(self):
         """Line and stratiform area 3-6 h and 9-13 h; nothing from 6 to 9 h except a line without stratiform area at 7.5-9 h."""
         strat = [(0, 50.0), (2.9, 50.0), (3.0, 5000.0), (6.0, 5000.0), (6.1, 50.0), (8.9, 50.0), (9.0, 5000.0), (13.0, 5000.0), (13.1, 50.0), (14.0, 50.0)]

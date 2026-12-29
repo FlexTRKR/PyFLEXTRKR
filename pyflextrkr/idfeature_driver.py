@@ -174,6 +174,16 @@ def idfeature_driver(config):
             sys.exit(1)
         logger.info(f"Total number of files to process: {nfiles}")
 
+        # With input_fill_missing a variable that is in no file would be filled everywhere: stop on a wrong name
+        if config.get("input_fill_missing", False):
+            from pyflextrkr.input_sources import check_input_variables
+            check_input_variables(rawdatafiles, config)
+
+        # Separate input files: say once which of them have no coordinates to compare with the main file
+        if config.get("input_sources", None):
+            from pyflextrkr.input_sources import warn_unchecked_sources
+            warn_unchecked_sources(config, pd.Timestamp(config["start_basetime"], unit="s"))
+
         # Pre-compute grid area file if area_method is 'latlon'
         precompute_grid_area(config, first_file=rawdatafiles[0])
 

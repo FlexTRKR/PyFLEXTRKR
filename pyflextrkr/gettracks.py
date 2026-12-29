@@ -284,7 +284,6 @@ def gettracknumbers(config):
     auto_update_maxnclouds = config.get("auto_update_maxnclouds", True)  # (default: auto-update enabled)
 
     logger = logging.getLogger(__name__)
-    np.set_printoptions(threshold=np.inf)
     logger.info('Tracking features sequentially from single track files')
 
     # Set track numbers output file name

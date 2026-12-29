@@ -3,7 +3,7 @@ Tests of the rows mode of the robust MCS step (pyflextrkr/robustmcs_rows.py): fo
 define_robust_mcs_pf_rows are identical (every column, dtype and value, and the meta data) to what dense_to_rows makes of the dense
 file of robustmcspf.define_robust_mcs_pf (robustmcs_definition: feng21) and of robustmcspf_saag.define_robust_mcs_pf (mcsmip).
 Random PF statistics with strong, weak and mixed tracks, missing PF, 0 / 0 heavy rain ratios, a PF major axis exactly at the lifetime
-threshold, and different thresholds. Synthetic data only.
+threshold, missing hours, and different thresholds. Synthetic data only.
 """
 import numpy as np
 import pytest
@@ -11,8 +11,8 @@ import xarray as xr
 
 from pyflextrkr import robustmcspf, robustmcspf_saag
 from pyflextrkr.robustmcs_rows import (define_robust_mcs_pf_rows, feng21_mcs_periods, mcsmip_mcs_periods, robustmcs_params)
-from pyflextrkr.rowstats import dense_to_rows, read_tables, rows_to_dense, table_differences
-from synthetic_tbpf import NMAXPF, assert_same_dense, random_pf_stats_file, tb_config
+from pyflextrkr.rowstats import dense_to_rows, read_tables, rows_to_dense, table_differences, write_rows
+from synthetic_tbpf import NMAXPF, add_missing_hours, assert_same_dense, random_pf_stats_file, tb_config
 
 DENSE_STEP = {"feng21": robustmcspf.define_robust_mcs_pf, "mcsmip": robustmcspf_saag.define_robust_mcs_pf}
 
@@ -82,13 +82,30 @@ def test_rows_back_to_dense_equal_the_dense_file(tmp_path, definition):
 
 
 @pytest.mark.parametrize("definition", ["feng21", "mcsmip"])
-def test_a_pf_major_axis_exactly_at_the_lifetime_threshold_is_counted_as_that_value_like_the_dense_step(tmp_path, definition):
-    # The dense step turns the largest PF major axis into 1 above mcs_pf_majoraxis_for_lifetime and 0 below it and leaves a value that
-    # is exactly equal as it is, so such a time adds the threshold (20) to pf_lifetime: a lifetime longer than the track. The random
-    # PF statistics have such entries (5 % of them), and the rows step gives the lifetime of the dense step including them.
+def test_a_pf_major_axis_exactly_at_the_lifetime_threshold_counts_as_one_time(tmp_path, definition):
+    # pf_lifetime counts the times when the largest PF has at least the size of mcs_pf_majoraxis_for_lifetime (20 km). 5 % of the random
+    # entries are exactly 20 km: each is one hour (it was added as 20 hours), so a lifetime is never longer than the track.
     dense_file, dense, rows = run_both(tmp_path, 2, definition, mcs_pf_majoraxis_thresh=30, max_pf_majoraxis_thresh=70)
-    assert (rows.tracks["pf_lifetime"] > rows.duration).any()
+    axis = np.stack([rows.entries[f"pf_majoraxis__{j}"] for j in range(NMAXPF)], axis=1)
+    largest = np.where(np.isnan(axis).all(axis=1), np.nan, np.nanmax(np.nan_to_num(axis, nan=-1), axis=1))
+    assert (largest == 20).any() and np.isnan(largest).any()
+    np.testing.assert_array_equal(rows.tracks["pf_lifetime"], np.add.reduceat(largest >= 20, rows.offsets[:-1], dtype=int))
     assert np.array_equal(rows.tracks["pf_lifetime"], dense.tracks["pf_lifetime"])
+
+
+@pytest.mark.parametrize("definition", ["feng21", "mcsmip"])
+@pytest.mark.parametrize("seed", range(3))
+def test_rows_step_equals_dense_step_with_missing_hours(tmp_path, definition, seed):
+    stats = str(tmp_path) + "/"
+    config = tb_config(stats, robustmcs_definition=definition, mcs_pf_majoraxis_thresh=30, max_pf_majoraxis_thresh=70)
+    dense_file, folder = random_pf_stats_file(stats, seed, config)
+    n_complete = len(read_tables(define_robust_mcs_pf_rows(config)).duration)
+    # Two missing hours after every sixth time step, in the dense file and in the row tables
+    add_missing_hours(dense_file, {n: 2 for n in range(4, 120, 6)})
+    write_rows(dense_to_rows(dense_file), folder)
+    dense, rows = dense_to_rows(DENSE_STEP[definition](config)), read_tables(define_robust_mcs_pf_rows(config))
+    assert table_differences(dense, rows) == []
+    assert 0 < len(rows.duration) < n_complete
 
 
 def test_the_periods_of_one_track_for_both_definitions():

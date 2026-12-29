@@ -38,6 +38,8 @@ def write_cloudid_tb(
             pf_link_area_thresh: float
             sl3d_dict: dictionary
             sl3d_attrs: dictionary
+            ds_pass: Xarray Dataset [y, x] (additional input variables copied to the output)
+            missing_sources: string (names of the input_sources without a file at this time)
 
     """
     feature_varname = config.get("feature_varname", "feature_number")
@@ -82,6 +84,13 @@ def write_cloudid_tb(
                 np.expand_dims(kwargs['sl3d_dict'][ivar], axis=0),
                 kwargs['sl3d_attrs'][ivar]
             )
+    if kwargs.get("ds_pass", None) is not None:
+        # Loop over the additional input variables; a name that the tracking uses itself cannot be used
+        for ivar, values in kwargs["ds_pass"].data_vars.items():
+            if ivar in var_dict:
+                raise ValueError(f"pass_varname: the output already has a variable {ivar}, give it another name "
+                                 f"(pass_varname as a dictionary {{input name: output name}})")
+            var_dict[ivar] = (dim3d, np.expand_dims(values.data, axis=0), values.attrs)
 
     # Define coordinates
     coord_dict = {
@@ -124,6 +133,8 @@ def write_cloudid_tb(
         gattr_dict["pf_link_area_thresh"] = kwargs["pf_link_area_thresh"]
     if "pbc_direction" in kwargs:
         gattr_dict["pbc_direction"] = kwargs["pbc_direction"]
+    if kwargs.get("missing_sources", None) is not None:
+        gattr_dict["missing_sources"] = kwargs["missing_sources"]
 
     # Define xarray dataset
     ds_out = xr.Dataset(var_dict, coords=coord_dict, attrs=gattr_dict)

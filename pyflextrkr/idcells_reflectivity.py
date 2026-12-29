@@ -28,7 +28,6 @@ def idcells_reflectivity(
         cloudid_outfile: string
             Cloudid file name.
     """
-    np.set_printoptions(threshold=np.inf)
     logger = logging.getLogger(__name__)
 
     absConvThres = config['absConvThres']

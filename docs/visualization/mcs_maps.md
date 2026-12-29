@@ -70,6 +70,22 @@ numbers (`--track_text_size`).
 | `--show_pfdiam` | `1` | draw the PF diameter circles on 2 panels (0:no, 1:yes); 0 also takes them out of the legend |
 | `--cbar_thickness` | — | thickness of the colorbars as a fraction of the map width (colorbars at the right of the map) or of the map height (colorbars below it): the same for any layout, a smaller value is a thinner colorbar (default: 0.02 for 2 panels, 0.0143 (1/70) for 1 panel with 2 colorbars, 0.03 for Tb only) |
 | `--cbar_spacing` | — | 1 panel with 2 colorbars: the gap between them as a fraction of the map width (default: 0.0714 (5/70), widened if the text of the first colorbar needs more) |
+| `--extent_xy` | — | map domain as a rectangle in the coordinates of `--projection` [km], XMIN XMAX YMIN YMAX (not PlateCarree, not with `--extent`; default: the domain of the data) |
+| `--track_halo_text_only` | `0` | the halo is around the track numbers only, not the paths and symbols (0:no, 1:yes) |
+| `--show_idc` | `1` | MCS-IDC run: draw the isolated deep convection (0:no, 1:yes) |
+| `--idc_perim_width`, `--idc_perim_color`, `--idc_perim_alpha` | `1`, `k`, `1` | MCS-IDC run: outline of the IDC: width [pixels], color, transparency |
+| `--idc_track_color`, `--idc_track_lw`, `--idc_track_ls` | `k`, `0.4`, `-` | MCS-IDC run: track paths of the IDC: color, line width [points], line style |
+
+### MCS and isolated deep convection (MCS-IDC runs)
+
+With `track_idc: True` in the config file ([tbradar_mcs_idc.md](../tbradar_mcs_idc.md)) the pixel-level files and the statistics hold two classes, told apart by
+`track_type`. The maps then draw the MCS as usual and the IDC as thin lines (outline and path) under them. The number of an MCS on the map is its `mcs_number`
+(1, 2, 3, ... in the run). All tracks that are alive in the period are drawn, so `--track_lookback_days` is not used. Without `track_idc` nothing changes.
+[`examples/plot_mcs-idc_tracks.py`](../../visualization/examples/plot_mcs-idc_tracks.py) makes the maps and the mp4 of the US data:
+
+```bash
+python "visualization/examples/plot_mcs-idc_tracks.py" --set config_file=/path/to/config.yml --set start_date=2024-06-01T00 --set end_date=2024-06-30T23
+```
 
 The look of each product (levels, colormaps, titles, colorbar labels, outline width, `dpi`, font size) is set in the product block of `main()` in
 [`mcs_cli.py`](../../pyflextrkr/visualization/mcs_cli.py); the drawing is in [`mcs_map.py`](../../pyflextrkr/visualization/mcs_map.py) (`plot_map_2panels`, `plot_map_1panel`).
@@ -132,6 +148,7 @@ products, map and track style, ffmpeg settings) as variables at the top of the f
 | [`examples/make_mcs_animation_imerg_1panel.py`](../../visualization/examples/make_mcs_animation_imerg_1panel.py) | the IMERG demo over South America: Tb + precipitation on 1 panel |
 | [`examples/make_mcs_animation_himawari_tb.py`](../../visualization/examples/make_mcs_animation_himawari_tb.py) | the Himawari demo: Tb only |
 | [`examples/make_mcs_animation_imergv7_sahel.py`](../../visualization/examples/make_mcs_animation_imergv7_sahel.py) | the Sahel demo (IMERG V07B, 22-23 August 2025): Tb + precipitation on 2 panels, white track halo |
+| [`examples/plot_mcs-idc_tracks.py`](../../visualization/examples/plot_mcs-idc_tracks.py) | MCS and isolated deep convection (IDC) of an MCS-IDC run over the US: Tb + 2-km reflectivity, 2 panels side by side |
 
 The demo wrappers read the config file that the demo script leaves in `config/` (`bash config/demo_mcs_imerg.sh`, ...); the animations of the three are in the
 [README](../../visualization/README.md#more-mcs-looks). The video settings are those of the CONUS wrapper: `playback_fps = 2` (PNG files per second = the speed: hourly files, 2 hours of data per second,

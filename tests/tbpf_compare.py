@@ -185,6 +185,9 @@ def compare_runs(root_a, root_b, rows_b=False, rows_a=False, tracking_a="trackin
         in_rows_a = rows_a and name in ROW_STATS_FILES
         in_rows_b = rows_b and name in ROW_STATS_FILES
         path_a, path_b = _stats_path(root_a, name, in_rows_a), _stats_path(root_b, name, in_rows_b)
+        # A run with stats_format: rows makes row tables of all the tracks instead of the dense trackstats file
+        path_a = _stats_path(root_a, name, True) if path_a is None and rows_a and name == "trackstats_" else path_a
+        path_b = _stats_path(root_b, name, True) if path_b is None and rows_b and name == "trackstats_" else path_b
         # trackstats_ matches the sparse file too: the dense file has a date right after the name (the pattern needs a digit)
         if path_a is None and path_b is None:
             continue

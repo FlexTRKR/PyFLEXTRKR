@@ -5,6 +5,7 @@ import sys
 import time
 import warnings
 import logging
+from pyflextrkr.ft_utilities import get_calendar, time_steps
 
 def define_robust_mcs_pf(config):
     """
@@ -37,7 +38,6 @@ def define_robust_mcs_pf(config):
     heavy_rainrate_thresh = config["heavy_rainrate_thresh"]
     mcs_volrain_duration_thresh = config["mcs_volrain_duration_thresh"]
 
-    np.set_printoptions(threshold=np.inf)
     logger = logging.getLogger(__name__)
     logger.info("Identifying robust MCS based on PF statistics")
 
@@ -60,6 +60,8 @@ def define_robust_mcs_pf(config):
     pf_majoraxis = ds_pf["pf_majoraxis"].data
     pf_maxrainrate = ds_pf["pf_maxrainrate"].max(dim=pf_dimname).data
     time_res = float(ds_pf.attrs["time_resolution_hour"])
+    basetime = ds_pf["base_time"].data
+    calendar = get_calendar(config)
     fillval = ds_pf["mcs_status"].attrs["_FillValue"]
 
     # SAAG: total rain volume (sum of rain amount [mm/h] * pixel area [km^2])
@@ -102,9 +104,11 @@ def define_robust_mcs_pf(config):
             # Apply duration threshold to entire time period
             if nipfmcs * time_res > mcs_pf_durationthresh:
 
+                # Time step of every time (hours without data are gaps)
+                steps = time_steps(basetime[nt, 0:ilength], time_res, calendar)
                 # Find continuous duration indices
                 groups = np.split(
-                    ipfmcs, np.where(np.diff(ipfmcs) > mcs_pf_gap)[0] + 1
+                    ipfmcs, np.where(np.diff(steps[ipfmcs]) > mcs_pf_gap)[0] + 1
                 )
                 nbreaks = len(groups)
 
@@ -116,9 +120,9 @@ def define_robust_mcs_pf(config):
                     igroup_indices = np.array(np.copy(groups[igroup][:]))
                     nigroup = len(igroup_indices)
 
-                    # Duration length should be group's last index - first index + 1
+                    # Duration length should be group's last step - first step + 1
                     igroup_duration = np.multiply(
-                        (groups[igroup][-1] - groups[igroup][0] + 1), time_res
+                        (steps[groups[igroup][-1]] - steps[groups[igroup][0]] + 1), time_res
                     )
 
                     # Group satisfies duration threshold
@@ -190,9 +194,9 @@ def define_robust_mcs_pf(config):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", category=RuntimeWarning)
         pf_maxmajoraxis = np.nanmax(pf_majoraxis, axis=2)
-        pf_maxmajoraxis[pf_maxmajoraxis < mcs_pf_majoraxis_for_lifetime] = 0
-        pf_maxmajoraxis[pf_maxmajoraxis > mcs_pf_majoraxis_for_lifetime] = 1
-        pf_lifetime = np.multiply(np.nansum(pf_maxmajoraxis, axis=1), time_res)
+        # Count the times with a PF of at least the size (NaN: no PF)
+        has_pf = np.isfinite(pf_maxmajoraxis) & (pf_maxmajoraxis >= mcs_pf_majoraxis_for_lifetime)
+        pf_lifetime = np.multiply(np.sum(has_pf, axis=1), time_res).astype(np.float32)
 
 
     ########################################################

@@ -15,7 +15,7 @@ from pyflextrkr.identifymcs import identifymcs_tb
 from pyflextrkr.identifymcs_tb_rows import (attach_tb_fragments_flat, identify_tb_mcs_track, identifymcs_tb_rows,
                                             tb_fragment_links)
 from pyflextrkr.rowstats import dense_to_rows, read_tables, rows_to_dense, table_differences
-from synthetic_tbpf import ENDDATE, STARTDATE, assert_same_dense, random_tb_sparse_file, tb_config
+from synthetic_tbpf import ENDDATE, STARTDATE, add_missing_hours, assert_same_dense, random_tb_sparse_file, tb_config
 
 
 def run_both(stats_path, **overrides):
@@ -60,6 +60,30 @@ def test_the_tb_test_of_one_track_periods_gap_duration_and_cold_core():
     core = f32(1000, 1000, np.nan, 1000, 1000, 1000)
     status, is_mcs = identify_tb_mcs_track(core, np.full(6, 90000, dtype=np.float32), 1.0, 40000, 3, 1)
     assert is_mcs and status.tolist() == [False, False, False, True, True, True]
+
+
+def test_a_missing_hour_splits_a_period_of_the_tb_test():
+    # Six samples above the threshold, with one hour without data after the third: two periods of three hours
+    core, cold = np.full(6, 50000, dtype=np.float32), np.zeros(6, dtype=np.float32)
+    steps = np.array([0, 1, 2, 4, 5, 6])
+    assert identify_tb_mcs_track(core, cold, 1.0, 40000, 6, 1)[1]
+    assert not identify_tb_mcs_track(core, cold, 1.0, 40000, 6, 1, steps)[1]
+    # A gap of 2 time steps joins them: seven hours from the first to the last
+    status, is_mcs = identify_tb_mcs_track(core, cold, 1.0, 40000, 7, 2, steps)
+    assert is_mcs and status.all()
+
+
+@pytest.mark.parametrize("seed", range(3))
+def test_rows_step_equals_dense_step_with_missing_hours(tmp_path, seed):
+    random_tb_sparse_file(str(tmp_path), seed, ntracks=90, crowd=3)
+    filename = str(tmp_path / f"trackstats_sparse_{STARTDATE}_{ENDDATE}.nc")
+    _, _, complete = run_both(str(tmp_path) + "/")
+    add_missing_hours(filename, {n: 2 for n in range(5, 80, 5)})
+    _, dense, rows = run_both(str(tmp_path) + "/")
+    assert table_differences(dense, rows) == []
+    # The missing hours cut periods: fewer hours of the tracks are MCS
+    hours = lambda tables: np.nansum(tables.tracks["mcs_duration"])
+    assert 0 < len(rows.duration) <= len(complete.duration) and hours(rows) < hours(complete)
 
 
 def test_fragment_links_need_a_whole_mcs_track_number_a_short_lifetime_and_no_mcs():

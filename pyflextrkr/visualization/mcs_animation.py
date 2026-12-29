@@ -8,6 +8,7 @@ line (--set NAME=VALUE), and call main(globals()):
     visualization/examples/make_mcs_animation_wrf_tbze.py         WRF Tb + radar reflectivity on a Lambert conformal map
     visualization/examples/make_mcs_animation_imerg_1panel.py     IMERG over South America, 1 panel
     visualization/examples/make_mcs_animation_himawari_tb.py      Himawari Tb only
+    visualization/examples/plot_mcs-idc_tracks.py                 MCS and isolated deep convection (IDC) of an MCS-IDC run
 A wrapper sets the parameters it needs; DEFAULTS below lists all of them (a parameter left out has the value listed there).
 The PNG files and the animation go to {root_path}/quicklooks_trackpaths/ of the tracking config file (the folder of the demo scripts)
 unless fig_root, or figdir and animation_dir, are set.
@@ -30,6 +31,7 @@ DEFAULTS = dict(
     start_date=None, end_date=None,                       # 'YYYY-MM-DDTHH' (or with :MM)
     # Map extent: lon_min, lon_max, lat_min, lat_max (None: the whole domain of the data); subset 1 reads only the pixels of the extent
     lon_min=None, lon_max=None, lat_min=None, lat_max=None, subset=0,
+    extent_xy=None,                                       # or a rectangle in the coordinates of the projection [km]: [xmin, xmax, ymin, ymax]
     # 2 panels: 'top_bottom' (panel (a) above panel (b)) or 'left_right'
     layout='top_bottom',
     # Tracking config file; trackstats_file and pixel_path: None = from the config file
@@ -52,7 +54,12 @@ DEFAULTS = dict(
     # Style of the tracks (None: the default look)
     track_color=None, track_lw=None, track_ls=None, track_alpha=None, track_marker=None, track_marker_size=None,
     track_text_size=None, track_text_color=None, track_text_alpha=None,
-    track_halo_color=None, track_halo_width=None, track_halo_alpha=None,
+    track_halo_color=None, track_halo_width=None, track_halo_alpha=None, track_halo_text_only=None,
+    track_smooth=None,                                    # False: the track center as it is, not smoothed
+    show_legend=None, legend_loc=None,
+    # Isolated deep convection of an MCS-IDC run (track_idc: True in the config file): drawn or not, outline (width in pixels), path
+    show_idc=None, idc_perim_width=None, idc_perim_color=None, idc_perim_alpha=None,
+    idc_track_color=None, idc_track_lw=None, idc_track_ls=None,
     show_pfdiam=None,                                     # False: no PF diameter circles on the second panel (and not in its legend)
     skip_empty=None,                                      # True: no frame for times without a tracked MCS
     # Colors of the second field below its first and at / above its last level (None: the colors of the end intervals); below the
@@ -61,7 +68,8 @@ DEFAULTS = dict(
     # Color levels of the second field (None: those of the product; the first level is the plotting threshold), how pixels without
     # Tb are drawn (None: not drawn; 'warm': like the warmest Tb; or a color), and the MCS outlines (None: a color per track on
     # 1 panel and the width of the product): color, width in km, transparency (only with a color)
-    var2_levels=None, tb_nan_color=None, perim_color=None, perim_thick=None, perim_alpha=None,
+    # (perim_width: in pixels, replaces perim_thick)
+    var2_levels=None, tb_nan_color=None, perim_color=None, perim_thick=None, perim_width=None, perim_alpha=None,
     cbar_thickness=None, cbar_spacing=None,               # how thin the colorbars are; the gap between the 2 colorbars of a 1-panel map
     # What to run
     run_plotting=True,                                    # False: use the PNG files that exist
@@ -180,6 +188,7 @@ def plot_options(p):
         panels=p['panels'],
         extent=extent if all(v is not None for v in extent) else None,
         subset=p['subset'],
+        extent_xy=p['extent_xy'],
         time_format=p['time_format'],
         parallel=p['parallel_mode'],
         workers=p['n_workers'],
@@ -215,6 +224,12 @@ def plot_options(p):
         track_halo_color=p['track_halo_color'],
         track_halo_width=p['track_halo_width'],
         track_halo_alpha=p['track_halo_alpha'],
+        track_halo_text_only=p['track_halo_text_only'],
+        track_smooth=p['track_smooth'],
+        show_legend=p['show_legend'], legend_loc=p['legend_loc'],
+        show_idc=p['show_idc'], idc_perim_width=p['idc_perim_width'], idc_perim_color=p['idc_perim_color'],
+        idc_perim_alpha=p['idc_perim_alpha'], idc_track_color=p['idc_track_color'], idc_track_lw=p['idc_track_lw'],
+        idc_track_ls=p['idc_track_ls'],
         show_pfdiam=p['show_pfdiam'] if two_panels else None,
         skip_empty=p['skip_empty'],
         var2_levels=None if p['data_type'] == 'tb' or p['var2_levels'] is None else list(p['var2_levels']),
@@ -223,6 +238,7 @@ def plot_options(p):
         oob_color_h=None if p['data_type'] == 'tb' else p['oob_color_h'],
         perim_color=p['perim_color'],
         perim_thick=p['perim_thick'],
+        perim_width=p['perim_width'],
         perim_alpha=p['perim_alpha'],
         cbar_thickness=p['cbar_thickness'],
         cbar_spacing=p['cbar_spacing'],

@@ -561,3 +561,104 @@ def test_oob_colors_of_the_second_field(run, panels):
     rows, cols = np.nonzero(np.any(without != with_low, axis=2))
     assert rows.size > 0 and count_color(with_low, (0, 255, 0)) > 0
     assert rows.max() - rows.min() < 0.15 * without.shape[0] and cols.max() - cols.min() < 0.15 * without.shape[1]
+
+
+#-----------------------------------------------------------------------
+# MCS-IDC run (track_idc: True): track 1 is an MCS, track 2 isolated deep convection (IDC)
+@pytest.fixture
+def run_idc(data, tmp_path, monkeypatch):
+    """run_idc(argv, mcs_track=1) -> the PNG files of an MCS-IDC run; the other track is the IDC."""
+    configs, paths = data
+    counter = {'n': 0}
+
+    def _run(argv, mcs_track=1):
+        counter['n'] += 1
+        root = tmp_path / f"idc{counter['n']}"
+        root.mkdir()
+        # Statistics with the class of each track and the number of the MCS
+        track_type = np.array([1 if n == mcs_track else 2 for n in S.TRACKS])
+        with xr.open_dataset(paths['mcs_stats']) as ds:
+            ds.assign(track_type=('tracks', track_type), mcs_number=('tracks', np.where(track_type == 1, 1, 0))).to_netcdf(root / 'stats.nc')
+        # Pixel-level files with the class of each pixel
+        for f in glob.glob(f"{paths['mcs_pixel_dir']}/*.nc"):
+            with xr.open_dataset(f) as ds:
+                kind = xr.where(ds['cloudtracknumber'] == mcs_track, 1, 2).where(ds['cloudtracknumber'].notnull())
+                ds.assign(track_type=kind).to_netcdf(root / os.path.basename(f))
+        monkeypatch.setattr(mcs_cli, 'load_config', lambda f, make_dirs=True: dict(configs['mcs'], track_idc=True, pixeltracking_outpath=f'{root}/'))
+        mcs_cli.main(['-s', S.START, '-e', S.END, '-c', 'unused.yml', '--output', str(root / 'png'), '-p', '0', '--trackstats_file', str(root / 'stats.nc'),
+                      '--product', 'tbze'] + argv + SMALL)
+        return sorted(glob.glob(f'{root}/png/*.png'))
+    return _run
+
+
+@pytest.mark.parametrize("panels", ['1', '2'])
+def test_idc_of_an_mcs_idc_run_are_thin_lines_and_can_be_switched_off(run_idc, panels):
+    red = ['--idc_perim_color', 'red', '--idc_track_color', 'red', '--panels', panels, '--show_legend', '0']
+    with_idc, without = run_idc(red), run_idc(red + ['--show_idc', '0'])
+    assert len(with_idc) == len(without) == S.NFRAMES
+    # The IDC lives in the first 2 frames and its path stays for 1 more hour (as that of an MCS): the pictures differ only there
+    changed = [mean_difference(load(a), load(b)) > 0 for a, b in zip(with_idc, without)]
+    assert changed == [True, True, True, False]
+    assert count_color(load(with_idc[1]), (255, 0, 0)) > count_color(load(without[1]), (255, 0, 0))
+
+
+def test_mcs_of_an_mcs_idc_run_has_its_mcs_number(run_idc, monkeypatch):
+    """Track 2 is the only MCS here: its number on the map is 1 (mcs_number), and only its pixels are shaded and outlined as MCS."""
+    seen = []
+    plot = mcs_map.plot_map_2panels
+
+    def spy(pixel_dict, plot_info, map_info, track_dict):
+        fig = plot(pixel_dict, plot_info, map_info, track_dict)
+        seen.append((pixel_dict, [t.get_text() for t in fig.axes[0].texts], track_dict))
+        return fig
+    monkeypatch.setattr(mcs_map, 'plot_map_2panels', spy)
+    run_idc([], mcs_track=2)
+    pixel_dict, texts, track_dict = seen[0]
+    assert track_dict['ntracks'] == 1 and len(track_dict['idc']['bt']) == 1
+    assert '1' in texts and '2' not in texts
+    tn = np.asarray(pixel_dict['tracknumber'])
+    assert set(np.unique(tn[np.isfinite(tn)])) == {2} and set(np.unique(pixel_dict['idc_perim'])) == {0, 1}
+
+
+def test_each_mcs_of_an_mcs_idc_run_has_its_own_color_level():
+    from pyflextrkr.visualization.trackdraw import track_number_levels
+    # 300 MCS far apart among the IDC (more than the 256 colors of a colormap)
+    index = np.arange(300) * 200 + 7
+    lifetime = xr.DataArray(np.ones(300), dims='tracks', coords={'tracks': index})
+    levels = track_number_levels({'lifetime': lifetime, 'idc': {}})
+    assert list(np.digitize(index + 1, levels)) == list(range(1, 301))
+    # Without IDC: the levels as before
+    assert len(track_number_levels({'lifetime': lifetime})) == 256
+
+
+def test_extent_xy_is_the_domain_of_the_map(run, monkeypatch):
+    seen = []
+    monkeypatch.setattr(mcs_map, 'set_map_domain', lambda ax, *args: seen.append(args[-1]) or ax.set_extent(args[-1], crs=args[0]))
+    run(mcs_cli, 'mcs', ['--projection', 'LambertConformal', '--central_longitude', '115', '--central_latitude', '0', '--standard_parallels', '5', '10',
+                         '--extent_xy', '-1000', '900', '-500', '400'] + SMALL, period=ONE_FRAME)
+    assert seen[0] == [-1e6, 9e5, -5e5, 4e5]
+    # Not for PlateCarree and not together with --extent
+    for bad in ([], ['--projection', 'LambertConformal', '--extent', '100', '130', '-10', '10']):
+        with pytest.raises(SystemExit):
+            run(mcs_cli, 'mcs', ['--extent_xy', '-1000', '900', '-500', '400'] + bad + SMALL)
+
+
+def test_track_shading_has_one_color_per_track_on_a_map_in_another_projection():
+    """Real transparency paints the pixels on the edge of two cells twice (curved lines in the shading); the opaque colors do not."""
+    import cartopy.crs as ccrs
+    import matplotlib as mpl
+    import matplotlib.pyplot as plt
+    cmap = mpl.colors.ListedColormap(['#8c6239'])
+    lon, lat = np.arange(-105, -85, 0.04), np.arange(30, 45, 0.04)
+
+    def dark_pixels(**kwargs):
+        fig = plt.figure(figsize=(4, 4), dpi=100)
+        ax = fig.add_axes([0, 0, 1, 1], projection=ccrs.LambertConformal(central_longitude=-97, central_latitude=38))
+        ax.pcolormesh(lon, lat, np.ones((lat.size, lon.size)), transform=ccrs.PlateCarree(), **kwargs)
+        ax.set_extent([-100, -90, 33, 42], ccrs.PlateCarree())
+        fig.canvas.draw()
+        img = np.asarray(fig.canvas.buffer_rgba())[20:-20, 20:-20, 0].astype(int)
+        plt.close(fig)
+        return int((img < 0.7 * 140 + 0.3 * 255 - 5).sum())
+    assert dark_pixels(cmap=cmap, alpha=0.7) > 0
+    assert dark_pixels(cmap=mcs_map.opaque_cmap(cmap, 0.7)) == 0

@@ -330,6 +330,27 @@ def random_pf_stats_file(stats_path, seed, config, ntracks=150):
     return dense_file, rows_folder
 
 
+def add_missing_hours(filename, hours):
+    """
+    Move the times of a synthetic statistics file as if input files were missing: all the samples after a step are later.
+
+    Args:
+        filename: string
+            Sparse trackstats or PF statistics file with a variable base_time; it is written again.
+        hours: dictionary {time step: number of missing hours after it}
+            Time steps count from T0.
+    """
+    with xr.open_dataset(filename, decode_times=False, mask_and_scale=False) as ds_file:
+        ds = ds_file.load()
+    old = ds["base_time"].values
+    new = old.copy()
+    # Loop over the gaps: every later sample moves by the length of the gap
+    for step, n in hours.items():
+        new[old > T0 + (step + 0.5) * DT] += n * DT
+    ds["base_time"].values[...] = new
+    ds.to_netcdf(filename)
+
+
 def assert_same_dense(got, want):
     """
     Two dense Datasets are the same: variables, dimensions, dtypes, values (NaN equals NaN), attributes and the global attributes,

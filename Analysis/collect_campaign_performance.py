@@ -37,7 +37,7 @@ from zoneinfo import ZoneInfo
 SCHEMA = "tbpf_campaign_performance/1"
 # The steps of a track job and of a stats job, in the order they run (a step that a campaign does not have is left out: remap, and the last ones)
 TRACK_STEPS = ("remap", "idfeature", "tracksingle", "gettracks")
-STATS_STEPS = ("trackstats", "identifymcs", "matchpf", "robustmcs", "mapfeature", "speed", "dense_netcdf", "rainmap", "trackpcp")
+STATS_STEPS = ("trackstats", "identifymcs", "matchpf", "robustmcs", "mapfeature", "speed", "dense_netcdf", "rainmap", "monthly_stats", "trackpcp")
 # The fields of sacct (one text line per job, step of a job: <id>, <id>.batch, <id>.extern, <id>.0)
 SACCT_FIELDS = ("JobIDRaw", "JobName", "State", "ExitCode", "Submit", "Eligible", "Start", "End", "ElapsedRaw", "TimelimitRaw", "NNodes",
                 "NodeList", "WorkDir", "MaxRSS", "MaxRSSNode", "MaxRSSTask", "AveRSS", "TotalCPU")
@@ -64,6 +64,7 @@ VERIFIED_COUNTS = {
     "speed": r"(?P<finite_speeds>\d+) finite speeds",
     "dense_netcdf": r"(?P<dense_tracks>\d+) tracks x (?P<dense_times>\d+) times",
     "rainmap": r"(?P<monthly_files>\d+) monthly files",
+    "monthly_stats": r"(?P<monthly_files>\d+) monthly files",
     "trackpcp": r"(?P<files>\d+) files",
 }
 LOG_LINE = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}),(\d{3}) - ([\w.]+) - (\w+) - (.*)$")
@@ -172,10 +173,10 @@ def read_log(path, tz="America/Los_Angeles"):
 
     Returns:
         info: dictionary
-            finished: {step: (time, minutes printed)}, verified: {step: (time, text)}, stitched: time or None, the times as UTC datetimes.
+            finished: {step: (time, minutes printed)}, verified: {step: (time, text)}, stitched: time or None, idc: number of IDC tracks of the MCS-IDC workflow or None, the times as UTC datetimes.
     """
     zone = ZoneInfo(tz)
-    info = {"finished": {}, "verified": {}, "stitched": None}
+    info = {"finished": {}, "verified": {}, "stitched": None, "idc": None}
     if not os.path.isfile(path):
         return info
     with open(path, errors="replace") as f:
@@ -190,6 +191,8 @@ def read_log(path, tz="America/Los_Angeles"):
                 info["finished"][done.group(1)] = (when, float(done.group(2)))
             elif (ok := re.match(r"Step (\w+) outputs verified: (.*)", message)):
                 info["verified"][ok.group(1)] = (when, ok.group(2))
+            elif (idc := re.match(r"Number of IDC: (\d+)", message)):
+                info["idc"] = int(idc.group(1))
             elif re.match(r"Stitched \d+ periods into", message):
                 info["stitched"] = when
     return info
@@ -364,6 +367,10 @@ def attempt_of(name, job_id, sacct_job, ledger, log, expected_steps):
         phases["stitch_s"] = round((log["stitched"] - start).total_seconds(), 1)
         if first:
             phases["dask_start_s"] = round((first - log["stitched"]).total_seconds(), 1)
+    counts = {s: verified_counts(s, v["verified"]) for s, v in steps.items() if v.get("verified")}
+    # MCS-IDC workflow: how many of the tracks are isolated deep convection
+    if log["idc"] is not None and "robustmcs" in counts:
+        counts["robustmcs"]["idc"] = log["idc"]
     return {
         "job_id": str(job_id), "state": job.get("State"), "exit_code": job.get("ExitCode"), "submit": job.get("Submit"), "start": job.get("Start"),
         "end": job.get("End"), "elapsed_s": int(job["ElapsedRaw"]) if job.get("ElapsedRaw") else None,
@@ -371,7 +378,7 @@ def attempt_of(name, job_id, sacct_job, ledger, log, expected_steps):
         "nodelist": job.get("NodeList"),
         "max_rss_gib": {"batch": parse_rss_gib((steps_sacct.get("batch") or {}).get("MaxRSS")),
                         "worker_step": parse_rss_gib((steps_sacct.get("0") or {}).get("MaxRSS"))},
-        "steps": steps, "phases": phases, "counts": {s: verified_counts(s, v["verified"]) for s, v in steps.items() if v.get("verified")},
+        "steps": steps, "phases": phases, "counts": counts,
         "sacct": {"job": job, "steps": steps_sacct},
     }
 

@@ -4,15 +4,23 @@ Generate (and submit) the jobs of a Tb+PF MCS tracking campaign over many months
 are stitched into one file, and the steps that need the whole tracks run over the stitched range, so a track or MCS that crosses the boundary of
 two months stays one track (docs/stitching.md, docs/tbpf_mcs_workflow.md).
 
-The months are split into chunks of --chunk-months months (default 12: one year is one chunk). For a chunk of one month the job is the plain job
-of all steps. For a chunk of several months:
+The months are split into chunks of --chunk-months months (default 12: one year is one chunk). --layout decides how a chunk is run:
+
+  --layout split (default)    the months of a chunk are tracked at the same time by jobs of one node, then stitched (below); faster, more
+                              node-hours, more queue waits. A chunk of one month is the plain job of all steps. Much faster for global data.
+  --layout single             one job per chunk, on one node: all the steps over the whole chunk (all<first>_<last>; a chunk of one month is
+                              month<YYYYMM>). Nothing is stitched: the tracks of a chunk are made in one piece. Simpler, fewer node-hours,
+                              one queue wait; it takes longer than the split layout. Recommended for the MCS-IDC tracking
+                              (docs/tbradar_mcs_idc.md#performance).
+
+The jobs of the split layout, for a chunk of several months:
 
   track<YYYYMM>        one job per month, all submitted at once, one node each: idfeature, tracksingle, gettracks of that month. The end date
                        of a month is the start date of the next one, so neighbouring months share the cloudid file of that instant.
   stats<first>_<last>  one job per chunk, after all the track jobs of the chunk: first the links to the cloudid / track files of the months in
                        one folder (runscripts/link_period_folders.py) and the stitched track numbers (runscripts/stitch_tracknumbers.py),
                        then trackstats, identifymcs, matchpf, robustmcs, mapfeature and speed, the dense netCDF file of the final statistics
-                       (dense_netcdf) and the optional rainmap and trackpcp over the whole chunk. The stitching is a few minutes inside this job, not a job of its own (a job costs a further queue wait).
+                       (dense_netcdf) and the optional rainmap, monthly_stats and trackpcp over the whole chunk. The stitching is a few minutes inside this job, not a job of its own (a job costs a further queue wait).
 
   weights              only if the template has the remap step (run_remap) and a weights file of its remap block does not exist yet: one job that makes the
                        weights, before the track jobs, which remap the model output of their month themselves (pyflextrkr/remap_driver.py).
@@ -27,8 +35,8 @@ list is printed.
         --input-dir /pscratch/.../olr_pcp --root-path /pscratch/.../mcs_tbpf/2009 --account <account> [--stats-nodes 4] [--submit]
 
 The config template has the placeholders STARTDATE, ENDDATE and YEAR-MONTH (the period and the folder of the month) and INPUT_DIR, TRACK_DIR
-(--input-dir, --root-path), and RAW_DIR (--raw-dir: the model output that the remap step reads); the template decides whether the optional steps dense_netcdf, rainmap and trackpcp run (run_dense_netcdf, run_rainmap,
-run_trackpcp), --rainmap and --trackpcp override the last two. A job that failed is written again (the same command) and only what is needed is submitted; a job that is not
+(--input-dir, --root-path), and RAW_DIR (--raw-dir: the model output that the remap step reads); the template decides whether the optional steps dense_netcdf, rainmap, monthly_stats and trackpcp run (run_dense_netcdf, run_rainmap,
+run_monthly_stats, run_trackpcp), --rainmap and --trackpcp override these two. A job that failed is written again (the same command) and only what is needed is submitted; a job that is not
 submitted in that call is taken as finished:
 
     python generate_tbpf_mcstracking_scripts.py ... --submit --jobs track200906 stats200901_200912
@@ -62,7 +70,7 @@ DEFAULT_PYTHON_ENV = sys.prefix
 CORE_TRACK_STEPS = ('idfeature', 'tracksingle', 'gettracks')
 CORE_STATS_STEPS = ('trackstats', 'identifymcs', 'matchpf', 'robustmcs', 'mapfeature', 'speed')
 OPTIONAL_TRACK_STEPS = ('preprocess', 'remap')
-OPTIONAL_STATS_STEPS = ('dense_netcdf', 'rainmap', 'trackpcp', 'remap_healpix', 'regrid_mask')
+OPTIONAL_STATS_STEPS = ('dense_netcdf', 'rainmap', 'monthly_stats', 'trackpcp', 'remap_healpix', 'regrid_mask')
 # CPUs (hardware threads) of a Dask worker of a multi-node stats job (--cpus-per-worker replaces it): one core with its hyperthread for a worker
 # of one thread on a node with 2 hardware threads per core (a NERSC Perlmutter CPU node has 256 of them)
 CPUS_PER_WORKER = 2
@@ -491,7 +499,7 @@ def pin_code_lines(pin_code):
 def build_campaign(periods, config_template, output_dir, input_dir=None, root_path=None, run_script=DEFAULT_RUN_SCRIPT, chunk_size=None,
                    account='', qos='regular', python_env=DEFAULT_PYTHON_ENV, mail_user=None, track_time='01:00:00', stats_time='06:00:00',
                    stats_nodes=1, workers_per_node=64, worker_memory='7GB', overrides=None, profile_dir=None, pin_code=False, raw_dir=None,
-                   cpus_per_worker=CPUS_PER_WORKER):
+                   cpus_per_worker=CPUS_PER_WORKER, layout='split'):
     """
     Write the configs and the slurm scripts of a campaign and return its jobs.
 
@@ -516,9 +524,9 @@ def build_campaign(periods, config_template, output_dir, input_dir=None, root_pa
         mail_user: string (default: None)
             E-mail address for the job mails; None: no mail lines.
         track_time, stats_time: string (default: '01:00:00', '06:00:00')
-            Wallclock of the track jobs, and of the stats jobs and the plain job of one period (all steps), sbatch --time syntax.
+            Wallclock of the track jobs, and of the stats jobs and the jobs of all steps (single layout, a chunk of one period), sbatch --time syntax.
         stats_nodes: int (default: 1)
-            Nodes of a stats job; more than 1 uses the multi-node template (a Dask scheduler and workers_per_node workers on every node) and
+            Nodes of a stats job of the split layout (a job of all steps has one node); more than 1 uses the multi-node template (a Dask scheduler and workers_per_node workers on every node) and
             run_parallel: 2 in its config.
         workers_per_node, worker_memory: int, string (default: 64, '7GB')
             Dask workers per node and their memory limit (multi-node stats job).
@@ -533,12 +541,21 @@ def build_campaign(periods, config_template, output_dir, input_dir=None, root_pa
             Replaces RAW_DIR of the template (the model output that the remap step reads); None: the template is left as it is.
         cpus_per_worker: int (default: CPUS_PER_WORKER = 2)
             CPUs (hardware threads, srun --cpus-per-task) of a Dask worker of a multi-node stats job.
+        layout: string (default: 'split')
+            'split': the periods of a chunk are tracked by jobs of their own and stitched by the stats job of the chunk; 'single': one job of
+            all steps per chunk, on one node, over the whole chunk (named all<first>_<last>, its tracking folder <first name>_<last name>).
+            A chunk of one period is the plain job of all steps in both. The command line default is also 'split' (main).
 
     Returns:
         jobs: list of dictionaries
-            In submission order: name, kind ('weights', 'month': all steps of one period, 'track', 'stats'), script (path) and needs (names of the jobs it
-            waits for).
+            In submission order: name, kind ('weights', 'month': all steps of one period or of one chunk, 'track', 'stats'), script (path) and needs
+            (names of the jobs it waits for).
+
+    Raises:
+        SystemExit: an unknown layout, or a template that the checks refuse.
     """
+    if layout not in ('split', 'single'):
+        raise SystemExit(f"ERROR: the layout must be 'split' or 'single', not {layout!r}")
     with open(config_template) as f:
         template = f.read()
     # The folder of the model output is the same for every job: filled in the template once
@@ -607,19 +624,24 @@ def build_campaign(periods, config_template, output_dir, input_dir=None, root_pa
         add_job('weights', 'weights', first_text, command='-m pyflextrkr.remap_driver make-weights')
         weights_needs = ['weights']
     remap = remap_block(yaml.safe_load(first_text))
-    if remap and remap['output_hours'] > 1 and any(len(g) > 1 for g in chunks_of(periods, chunk_size)):
+    if remap and remap['output_hours'] > 1 and layout == 'split' and any(len(g) > 1 for g in chunks_of(periods, chunk_size)):
         raise SystemExit("ERROR: remap: output_hours must be 1 for periods that are stitched: the file of a day would have the hours after the end of a "
                          "period, which belong to the next one (use --chunk-months 1 for longer files)")
 
     for group in chunks_of(periods, chunk_size):
         first, last = group[0], group[-1]
-        # A chunk of one period is the plain job of all steps
-        if len(group) == 1:
+        # A chunk of one period, and every chunk of the single layout, is the plain job of all steps over the whole chunk (one node, no stitching)
+        if len(group) == 1 or layout == 'single':
+            if len(group) == 1:
+                period, name = first, f"month{first['tag']}"
+            else:
+                # The period of the chunk: from the start of its first period to the end of its last; its folder is named after both
+                period, name = dict(first, end=last['end'], name=f"{first['name']}_{last['name']}"), f"all{first['tag']}_{last['tag']}"
             flags = run_flags('month', template, overrides)
-            text = fill_config(template, first, input_dir, root_path, flags)
+            text = fill_config(template, period, input_dir, root_path, flags)
             folders = folders_of(text)
             warn_if_folder_used(folders['root'], folders['tracking_name'])
-            add_job(f"month{first['tag']}", 'month', text, needs=weights_needs, wallclock=stats_time)
+            add_job(name, 'month', text, needs=weights_needs, wallclock=stats_time)
             continue
         # Track jobs: idfeature, tracksingle and gettracks of every period, all at once
         for period in group:
@@ -755,14 +777,17 @@ def main():
                              '30 for the IMERG combined files, whose names say 00:00 and whose data say 00:30): the end date of a month is then the start '
                              'date of the next one plus this, so that the shared cloudid file is in the window of both months')
     parser.add_argument('--chunk-months', type=int, default=12,
-                        help='months per chunk, stitched inside a chunk (default: %(default)s: a year; 1: plain monthly jobs)')
+                        help='months per chunk (default: %(default)s: a year; 1: plain monthly jobs)')
+    parser.add_argument('--layout', choices=['single', 'split'], default='split',
+                        help='split (default): a track job per month, all at once, then a stats job that stitches the months (faster, more '
+                             'node-hours and queue waits); single: one job of all steps per chunk, on one node (recommended for MCS-IDC)')
     parser.add_argument('--account', required=True, help='Slurm account')
     parser.add_argument('--qos', default='regular', help='Slurm QOS (default: %(default)s)')
     parser.add_argument('--python-env', default=DEFAULT_PYTHON_ENV, help='conda environment of the jobs (default: the environment that runs '
                         'this script, %(default)s)')
     parser.add_argument('--mail-user', default=None, help='e-mail address for the job mails (default: none)')
     parser.add_argument('--track-time', default='01:00:00', help='wallclock of the track jobs, sbatch --time syntax (default: %(default)s)')
-    parser.add_argument('--stats-time', default='06:00:00', help='wallclock of the stats jobs and of the plain job of one month (all steps), sbatch --time syntax (default: %(default)s)')
+    parser.add_argument('--stats-time', default='06:00:00', help='wallclock of the stats jobs and of the jobs of all steps (the single layout, a chunk of one month), sbatch --time syntax (default: %(default)s)')
     parser.add_argument('--stats-nodes', type=int, default=1, help='nodes of a stats job; more than 1 uses the multi-node template (default: %(default)s)')
     parser.add_argument('--workers-per-node', type=int, default=64, help='Dask workers per node of a multi-node stats job (default: %(default)s)')
     parser.add_argument('--worker-memory', default='7GB', help='memory limit of a Dask worker (default: %(default)s)')
@@ -784,10 +809,13 @@ def main():
     if not os.path.isfile(args.config_template):
         parser.error(f'file not found: {args.config_template}')
     overrides = {step: value == 'on' for step, value in (('rainmap', args.rainmap), ('trackpcp', args.trackpcp)) if value is not None}
+    # The options of the split layout do nothing in the single layout: say so, so that a request of more nodes is not silently lost
+    if args.layout == 'single' and args.stats_nodes > 1:
+        print(f"NOTE: --stats-nodes {args.stats_nodes} is for the stats jobs of --layout split; the jobs of --layout single have one node")
     jobs = build_campaign(month_range(args.start, args.end, args.seam_offset_minutes), args.config_template, args.output_dir, args.input_dir, args.root_path, args.run_script,
                           args.chunk_months, args.account, args.qos, args.python_env, args.mail_user, args.track_time, args.stats_time,
                           args.stats_nodes, args.workers_per_node, args.worker_memory, overrides, args.profile_dir, args.pin_code,
-                          raw_dir=args.raw_dir, cpus_per_worker=args.cpus_per_worker)
+                          raw_dir=args.raw_dir, cpus_per_worker=args.cpus_per_worker, layout=args.layout)
     print(f"{len(jobs)} jobs, files in {os.path.abspath(args.output_dir)}:")
     for job in jobs:
         print(f"  {job['name']:24s} {job['kind']:6s} " + (f"after {', '.join(job['needs'])}" if job['needs'] else 'at once'))

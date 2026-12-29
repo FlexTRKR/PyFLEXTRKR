@@ -84,18 +84,20 @@ def map_feature(
     x_dimname = "lon"
     fillval = config.get("fillval", -9999)
 
-    np.set_printoptions(threshold=np.inf)
     logger = logging.getLogger(__name__)
 
     #########################################################################
     # Get cloudid file associated with this time
     file_datetime = time.strftime("%Y%m%d_%H%M%S", time.gmtime(np.copy(filebasetime)))
     # Load cloudid data
-    ds_in = xr.open_dataset(
+    # All variables are read (they are copied to the output) and the file is closed at once: a file that is left open is closed later by Python's
+    # garbage collection, which can leave a netCDF lock of xarray locked while this worker writes a file (the task then waits for ever)
+    with xr.open_dataset(
         cloudid_filename,
         decode_times=False,
         mask_and_scale=False
-    )
+    ) as ds_file:
+        ds_in = ds_file.load()
     # Get data dimensions
     ny = ds_in.sizes[y_dimname]
     nx = ds_in.sizes[x_dimname]
@@ -346,12 +348,22 @@ def map_feature(
             name: xr.DataArray(arr, coords=coords, dims=dims_keep, attrs=dict(class_attrs[name], units="unitless", _FillValue=fillval))
             for name, arr in class_maps.items()
         }
-        if mcsnumber_map is not None:
-            mcsnumber_map = xr.DataArray(mcsnumber_map, coords=coords, dims=dims_keep, attrs={
-                "long_name": "MCS number: the sequential number of the MCS track (mcs_number of the statistics file)",
-                "units": "unitless", "_FillValue": 0,
-                "comments": "The number of the MCS track on its mask (own feature and the merge/split fragments folded into it, "
-                            "the extent of cloudtracknumber); 0 (the _FillValue) elsewhere."})
+
+    # Map of the MCS number (radar features, Tb + PF with radar)
+    if mcsnumber_map is not None:
+        mcsnumber_map = xr.DataArray(mcsnumber_map, coords=coords, dims=dims_keep, attrs={
+            "long_name": "MCS number: the sequential number of the MCS track (mcs_number of the statistics file)",
+            "units": "unitless", "_FillValue": 0,
+            "comments": "The number of the MCS track on its mask (own feature and the merge/split fragments folded into it, "
+                        "the extent of cloudtracknumber); 0 (the _FillValue) elsewhere."})
+
+    # Map of the type of the track (MCS or IDC), from track_type of the statistics; mapfeature_track_class_varname: null leaves it out
+    has_track_type = "tb_pf" in feature_type and config.get("track_idc", False) and "track_class" in class_maps
+    if has_track_type:
+        tracktype_map = xr.DataArray(np.maximum(class_maps["track_class"], 0), coords=coords, dims=dims_keep, attrs={
+            "long_name": "Type of the track (cloudtracknumber): 1 = MCS, 2 = isolated deep convection (IDC)",
+            "units": "unitless", "_FillValue": 0,
+            "comments": "The same mask as cloudtracknumber: merging and splitting clouds take the type of the track they are folded into"})
 
     # Create a copy of the input dataset
     ds_out = ds_in.copy(deep=True)
@@ -366,6 +378,10 @@ def map_feature(
     ds_out = ds_out.assign(cloudsplit_tracknumber=trackmap_split)
     if "tb_pf" in feature_type:
         ds_out = ds_out.assign(pcptracknumber=pcptrackmap)
+        if has_track_type:
+            ds_out = ds_out.assign(track_type=tracktype_map)
+        if mcsnumber_map is not None:
+            ds_out = ds_out.assign(mcs_number=mcsnumber_map)
     if "radar3d" in feature_type:
         ds_out = ds_out.assign(dbztracknumber=dbztrackmap)
     if feature_type == "radar_feature":

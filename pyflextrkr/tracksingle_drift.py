@@ -90,25 +90,22 @@ def trackclouds(
         # Load cloudid file from before, called reference file
         logger.debug(reference_filedatetime)
 
-        # Open file
-        reference_data = xr.open_dataset(
-            reference_file, mask_and_scale=False, decode_times=False, chunks=-1,
-        )
-        reference_convcold_cloudnumber = reference_data[feature_varname].load().data
-        nreference = int(np.squeeze(reference_data[nfeature_varname].load().data))
-        reference_data.close()
+        # Read the variables and close the file. No chunks: a Dask array computed inside a task is sent to the scheduler as a new
+        # task while this one gives up its thread, so a worker holds many pairs at once and can wait for ever for a netCDF lock
+        with xr.open_dataset(reference_file, mask_and_scale=False, decode_times=False) as reference_data:
+            reference_convcold_cloudnumber = reference_data[feature_varname].values
+            nreference = int(np.squeeze(reference_data[nfeature_varname].values))
+            reference_base_time = reference_data["base_time"].values
 
         ##########################################################
         # Load next cloudid file, called new file
         logger.debug(f"new_filedattime: {new_filedatetime}")
 
-        # Open file
-        new_data = xr.open_dataset(
-            new_file, mask_and_scale=False, decode_times=False, chunks=-1,
-        )
-        new_convcold_cloudnumber = new_data[feature_varname].load().data
-        nnew = int(np.squeeze(new_data[nfeature_varname].load().data))
-        new_data.close()
+        # Read the variables and close the file (no chunks, as above)
+        with xr.open_dataset(new_file, mask_and_scale=False, decode_times=False) as new_data:
+            new_convcold_cloudnumber = new_data[feature_varname].values
+            nnew = int(np.squeeze(new_data[nfeature_varname].values))
+            new_base_time = new_data["base_time"].values
 
         # Convert float type to int, missing value to 0
         # This should not be needed when setting mask_and_scale=False
@@ -158,11 +155,11 @@ def trackclouds(
         logger.debug("Writing single tracks")
 
         bt_new = np.array(
-                    [pd.to_datetime(new_data["base_time"].data, unit="s")],
+                    [pd.to_datetime(new_base_time, unit="s")],
                     dtype="datetime64[ns]",
                 )[0]
         bt_ref = np.array(
-                    [pd.to_datetime(reference_data["base_time"].data, unit="s")],
+                    [pd.to_datetime(reference_base_time, unit="s")],
                     dtype="datetime64[ns]",
                 )[0]
 

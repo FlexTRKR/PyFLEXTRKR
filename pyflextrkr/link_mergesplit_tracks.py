@@ -39,7 +39,6 @@ def link_mergesplit_tracks(config):
     fillval_f = np.nan
     max_trackduration = int(max(duration_range))
 
-    np.set_printoptions(threshold=np.inf)
     logger = logging.getLogger(__name__)
     logger.info("Identifying main tracks based on track statistics")
 

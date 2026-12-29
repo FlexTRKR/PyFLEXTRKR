@@ -6,6 +6,7 @@ import time
 import warnings
 import logging
 import pandas as pd
+from pyflextrkr.ft_utilities import get_calendar, time_steps
 
 def define_robust_mcs_radar(config):
     """
@@ -19,9 +20,11 @@ def define_robust_mcs_radar(config):
         statistics_outfile: string
             Robust MCS track statistics file name.
     """
-    np.set_printoptions(threshold=np.inf)
     logger = logging.getLogger(__name__)
     logger.info("Identifying robust MCS based on PF statistics")
+    # The rule in use: a config from before December 2026 has 5 for "longer than 5 hours", which is 6 now
+    logger.info(f"MCS: PF major axis >= {config['mcs_pf_majoraxis_thresh']} km with convective 45-dBZ echo for at least "
+                f"{config['mcs_pf_durationthresh']} h (mcs_pf_durationthresh)")
 
     mcspfstats_filebase = config["mcspfstats_filebase"]
     mcsrobust_filebase = config["mcsrobust_filebase"]
@@ -32,8 +35,8 @@ def define_robust_mcs_radar(config):
     mcs_pf_durationthresh = config["mcs_pf_durationthresh"]
     mcs_pf_majoraxis_for_lifetime = config["mcs_pf_majoraxis_for_lifetime"]
     mcs_pf_gap = config["mcs_pf_gap"]
-    max_pf_majoraxis_thresh = config["max_pf_majoraxis_thresh"]
-    mcs_lifecycle_thresh = config["mcs_lifecycle_thresh"]
+    # Lifetime [hours] of the MCS that are staged (default: 0, all of them, as in the step for row tables)
+    mcs_lifecycle_thresh = config.get("mcs_lifecycle_thresh", 0)
     tracks_dimname = config["tracks_dimname"]
     times_dimname = config["times_dimname"]
     pf_dimname = config["pf_dimname"]
@@ -63,6 +66,8 @@ def define_robust_mcs_radar(config):
     fillval = ds_pf["mcs_status"].attrs["_FillValue"]
     fillval_f = ds_pf["pf_area"].attrs["_FillValue"]
     time_res = float(ds_pf.attrs["time_resolution_hour"])
+    basetime = ds_pf["base_time"].data
+    calendar = get_calendar(config)
 
     ##################################################
     # Initialize matrices
@@ -94,17 +99,18 @@ def define_robust_mcs_radar(config):
         # PF major axis length > thresh and contains convective echo >= 45 dbZ
         ipfmcs = np.where(
                 (ipf_majoraxis >= mcs_pf_majoraxis_thresh)
-                # & (ipf_majoraxis <= max_pf_majoraxis_thresh)
                 & (ipf_cc45area > 0)
             )[0]
         nipfmcs = len(ipfmcs)
 
         if nipfmcs > 0:
             # Apply duration threshold to entire time period
-            if (nipfmcs * time_res) > mcs_pf_durationthresh:
+            if (nipfmcs * time_res) >= mcs_pf_durationthresh:
 
+                # Time step of every time (hours without data are gaps)
+                steps = time_steps(basetime[nt, 0:ilength], time_res, calendar)
                 # Find continuous duration indices
-                groups = np.split(ipfmcs, np.where(np.diff(ipfmcs) > mcs_pf_gap)[0] + 1)
+                groups = np.split(ipfmcs, np.where(np.diff(steps[ipfmcs]) > mcs_pf_gap)[0] + 1)
                 nbreaks = len(groups)
 
                 # Loop over each sub-period "group"
@@ -115,9 +121,9 @@ def define_robust_mcs_radar(config):
                     igroup_indices = np.array(np.copy(groups[igroup][:]))
                     nigroup = len(igroup_indices)
 
-                    # Duration length: group's last index - first index + 1
+                    # Duration length: group's last step - first step + 1
                     igroup_duration = np.multiply(
-                        (groups[igroup][-1] - groups[igroup][0] + 1), time_res
+                        (steps[groups[igroup][-1]] - steps[groups[igroup][0]] + 1), time_res
                     )
 
                     # Group satisfies duration threshold
@@ -180,9 +186,9 @@ def define_robust_mcs_radar(config):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", category=RuntimeWarning)
         pf_maxmajoraxis = np.nanmax(pf_majoraxis, axis=2)
-        pf_maxmajoraxis[pf_maxmajoraxis < mcs_pf_majoraxis_for_lifetime] = 0
-        pf_maxmajoraxis[pf_maxmajoraxis > mcs_pf_majoraxis_for_lifetime] = 1
-        pf_lifetime = np.multiply(np.nansum(pf_maxmajoraxis, axis=1), time_res)
+        # Count the times with a PF of at least the size (NaN: no PF)
+        has_pf = np.isfinite(pf_maxmajoraxis) & (pf_maxmajoraxis >= mcs_pf_majoraxis_for_lifetime)
+        pf_lifetime = np.multiply(np.sum(has_pf, axis=1), time_res).astype(np.float32)
 
     ########################################################
     # Definite life cycle stages. Based on Coniglio et al. (2010) MWR.
@@ -197,12 +203,11 @@ def define_robust_mcs_radar(config):
     ilongmcs = np.array(np.where(lifetime >= mcs_lifecycle_thresh))[0, :]
     nlongmcs = len(ilongmcs)
 
+    # Initialize arrays (fill values for the MCS that are not staged)
+    cycle_complete = np.full(nmcs, fillval, dtype=int)
+    cycle_stage = np.full((nmcs, ntimes), fillval, dtype=int)
+    cycle_index = np.full((nmcs, 5), fillval, dtype=int)
     if nlongmcs > 0:
-        # Initialize arrays
-        cycle_complete = np.full(nmcs, fillval, dtype=int)
-        cycle_stage = np.full((nmcs, ntimes), fillval, dtype=int)
-        cycle_index = np.full((nmcs, 5), fillval, dtype=int)
-
         # TODO: port MCS lifecycle stage definition codes
         # import matplotlib.pyplot as plt
         # import pdb;

@@ -51,6 +51,17 @@ def test_a_good_config_passes_and_the_run_script_is_for_tbpf_only():
     assert "stats_format must be 'dense' or 'rows', not 'row'" in _exit_message(_config(stats_format="row"))
 
 
+def test_the_radar_definition_runs_with_dense_statistics():
+    """The start-up check asks for the keys that the dense step reads: the step runs with a config that has only these."""
+    config = _config(feature_type="tb_pf_radar3d", robustmcs_definition="radar", stats_format="dense")
+    for key in ("max_pf_majoraxis_thresh", "mcs_lifecycle_thresh"):
+        config.pop(key, None)
+    unified.check_config(config)
+    assert "track_idc: True needs stats_format: rows" in _exit_message(dict(config, track_idc=True))
+    # The monthly maps read the row tables
+    assert "run_monthly_stats: True needs stats_format: rows" in _exit_message(dict(config, run_monthly_stats=True))
+
+
 @pytest.mark.parametrize("value", [None, "saag", "MCSMIP"])
 def test_the_robust_definition_is_required_and_the_message_explains_both_options(value):
     config = _config()
@@ -59,9 +70,9 @@ def test_the_robust_definition_is_required_and_the_message_explains_both_options
         config["robustmcs_definition"] = value
     message = _exit_message(config)
     # both options, the old scripts each one replaces and the keys each one needs
-    assert "robustmcs_definition must be one of ('feng21', 'mcsmip')" in message
+    assert "robustmcs_definition must be one of ('feng21', 'mcsmip', 'radar')" in message
     for text in ("mcsmip", "feng21", "run_mcs_tbpf_mcsmip.py", "run_mcs_tbpf_saag.py", "run_mcs_tbpf.py", "run_mcs_tbpf_wrf.py",
-                 "run_mcs_tbpf_gpm.py", "mcs_min_rainvol_thresh", "coefs_pf_area"):
+                 "run_mcs_tbpf_gpm.py", "run_mcs_tbpfradar3d.py", "mcs_min_rainvol_thresh", "coefs_pf_area"):
         assert text in message, text
 
 

@@ -1,0 +1,219 @@
+# MCS and isolated deep convection (IDC) tracking with Tb + 3D radar over many months: template of
+# config/generate_tbpf_mcstracking_scripts.py (one job per month for idfeature, tracksingle and gettracks, then one stitched job for the other
+# steps and the monthly maps). The parameters are those of config_mcs_idc_mrms_example.yml. Docs: docs/tbradar_mcs_idc.md
+#
+# Placeholders that the generator fills: STARTDATE, ENDDATE (the period of the job), YEAR-MONTH (folder of the month), INPUT_DIR, TRACK_DIR
+# (--input-dir, --root-path).
+
+# Processing steps
+run_idfeature: True
+run_tracksingle: True
+run_gettracks: True
+run_trackstats: True
+run_identifymcs: True
+run_matchpf: True
+run_robustmcs: True
+run_mapfeature: True
+run_speed: True
+run_dense_netcdf: True       # the dense [tracks, times] netCDF file of the final statistics (mcs_tracks_final_<dates>.nc), next to the row tables
+run_monthly_stats: True      # monthly maps of the MCS and IDC precipitation and track statistics
+skip_completed_steps: False
+verify_step_outputs: True
+
+# Parallel processing
+run_parallel: 1              # 0: serial, 1: local cluster, 2: Dask scheduler
+nprocesses: 100
+dask_tmp_dir: '/tmp'
+timeout: 360                 # [seconds]
+
+# Period
+startdate: 'STARTDATE'
+enddate: 'ENDDATE'
+
+# Input: one combined file per time that contains all the variables
+clouddata_path: 'INPUT_DIR/'
+databasename: 'MRMS_MergedIR_'
+time_format: 'yyyymodd_hhmmss'
+clouddata_subdir_format: '%Y'   # sub-folder of clouddata_path (strftime pattern), null: none
+# Unit conversions of input variables or coordinates: {name: factor}
+input_convert:
+  heightAboveSea: 0.001         # m to km (SL3D needs km; the melting level MeltingLevelERA5 is in km already)
+# True: a precipitation, melting level or pass_varname variable that a file does not have is missing data at that time (logged, and in
+# the attribute missing_sources of the output); False: the run stops
+input_fill_missing: True
+
+# Instead of combined files, the variables can be in separate files on the same grid. The main file (clouddata_path, databasename) then has
+# the Tb, the latitude, the longitude and the time, and every other set of files is one entry of input_sources. A file that does not
+# exist gives missing data for its variables at that time (logged, and in the attribute missing_sources of the output). Example:
+#clouddata_path: '/path/Merged_IR/'
+#databasename: 'eus_merg_'
+#time_format: 'yyyymoddhh'
+#idclouds_hourly: 1              # the MergedIR files have two times (00 and 30 min): use the one closest to idclouds_minute
+#idclouds_minute: 0
+#input_time_tolerance: 5         # [minutes] largest time difference between a source and the main file
+#input_sources:
+#  stageiv:
+#    path: '/path/StageIV/'
+#    subdir_format: '%Y'
+#    filename_format: 'ST4.%Y%m%d%H_4km.nc'          # strftime pattern of the file name
+#    variables: ['PCP_acc1h']
+#    rename: {PCP_acc1h: StageIV}
+#  meltinglevel:
+#    path: '/path/Meltinglevel/'
+#    subdir_format: '%Y%m'
+#    filename_format: 'erai0c_%Y%m%dT%H%M%SZ.nc'
+#    variables: ['ERAI_0C']
+#    rename: {ERAI_0C: MeltingLevelERA5}
+
+# Additional input variables (2D) that are copied to the pixel-level output: {input name: output name}, or a list of names
+pass_varname:
+  QPE1h: 'mrms_qpe_1h'
+  Model0degCHeight: 'mrms_0degc_height'
+  LowestAltitudeReflectivity: 'mrms_reflectivity_lowest'
+
+# Output
+root_path: 'TRACK_DIR/'
+tracking_path_name: 'tracking/YEAR-MONTH'
+stats_path_name: 'stats'
+pixel_path_name: 'mcstracking'
+
+# Land mask (optional; '' : no land fraction)
+landmask_filename: ''
+landmask_varname: 'landmask'
+
+# Input data structure
+feature_type: 'tb_pf_radar3d'
+pixel_radius: 4.0            # [km] nominal; with area_method latlon the areas and lengths come from the latitude and longitude
+area_method: 'latlon'        # 'latlon': true area of every pixel, 'fixed': pixel_radius^2
+datatimeresolution: 1.0      # [hour]
+tb_varname: 'Tb'
+pcp_varname: 'StageIV'
+reflectivity_varname: 'Reflectivity3D'
+meltlevel_varname: 'MeltingLevelERA5'
+clouddatasource: 'gpmir'
+radardatasource: 'mrms'
+pfdatasource: 'stageiv'
+time_dimname: 'time'
+x_dimname: 'lon'
+y_dimname: 'lat'
+z_dimname: 'heightAboveSea'
+time_coordname: 'time'
+x_coordname: 'lon'
+y_coordname: 'lat'
+z_coordname: 'heightAboveSea'
+
+# SL3D classification of the radar echo. All the thresholds (with their defaults) are in sl3d_params of pyflextrkr/sl3d_func.py;
+# any of them can be set here
+background_Box: 12.                    # [km] half width of the background box of the peakedness test
+sl3d_window: 'local'                   # box in pixels from the local grid spacing ('uniform': one box for the domain)
+sl3d_heights: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]   # [km] levels to use, null: all
+reflectivity_noecho_values: [-99.]     # flag values of "no echo" in the input (they are no reflectivity)
+sl3d_noecho_as_value: False            # True: the classification takes -99 as a reflectivity, as the IDL MRMS data does (for comparison only)
+sl3d_min_reflectivity: 0               # [dBZ] weaker echo is no echo in the classification (MRMS reports echo far below 0 dBZ), null: all the echo is used
+sl3d_noecho_fill: 0                    # [dBZ] value of observed pixels without echo (and of weaker echo) in the background of the peakedness test, as the radar
+                                       # sensitivity in the Steiner code; pixels that the radar does not observe stay missing. null: no echo is left out of the background
+echotop_gap: 1                         # N bridges at most N-1 levels without echo in the echo-top heights (1: none)
+dbz_lowlevel_asl: 2.0                  # [km] level of reflectivity_lowlevel
+dbz_lowlevel_fill_height: 3            # [km] where the radar does not observe that level (high terrain), use the next level up to this height; null: no filling
+
+# Cloud identification
+mincoldcorepix: 4
+smoothwindowdimensions: 10             # [pixels]
+medfiltsize: 5
+geolimits: [-90, -360, 90, 360]
+area_thresh: 64                        # [km^2]
+miss_thresh: 0.5                       # an hour with a larger fraction of missing Tb is skipped (0.5 keeps the hours that only lack one satellite sector)
+cloudtb_core: 225.0
+cloudtb_cold: 241.0
+cloudtb_warm: 261.0
+cloudtb_cloud: 261.0
+absolutetb_threshs: [160, 330]
+warmanvilexpansion: 0
+cloudidmethod: 'label_grow'
+# Link clouds that share a radar precipitation feature
+linkpf: 1
+linkpf_varname: 'reflectivity_comp'
+pf_smooth_window: 5                    # [pixels]
+pf_dbz_thresh: 28                      # [dBZ]
+pf_link_area_thresh: 400.0             # [km^2]
+
+# Tracking
+othresh: 0.5
+timegap: 3.1                           # [hour]
+nmaxlinks: 200
+maxnclouds: 2000
+duration_range: [1, 120]               # 1: tracks of a single time are kept (70 % of the IDC)
+duration_range_auto_update: True
+duration_range_round_base: 10
+remove_shorttracks: 0                  # 0: keep the short tracks, they are the IDC
+trackstats_dense_netcdf: 0
+match_pixel_dt_thresh: 60.0            # [seconds]
+stats_format: 'rows'
+
+# MCS: cold cloud shield
+mcs_tb_area_thresh: 60000              # [km^2]
+mcs_tb_duration_thresh: 6              # [hour]
+mcs_tb_split_duration: 6               # [hour] tracks shorter than this are folded into the MCS they split from if they live completely within it
+mcs_tb_merge_duration: 6               # [hour] tracks shorter than this are folded into the MCS they merge into if they live completely within it
+mcs_tb_gap: 1                          # [time steps] N bridges at most N-1 times that fail the area test (1: none)
+# MCS: radar precipitation feature
+robustmcs_definition: 'radar'
+mcs_pf_majoraxis_thresh: 100           # [km]
+mcs_pf_durationthresh: 6               # [hour] the PF (with convective 45-dBZ echo) must last at least this long
+mcs_pf_majoraxis_for_lifetime: 20      # [km]
+mcs_pf_gap: 1                          # [time steps] the same for the PF test
+# Isolated deep convection (IDC): the tracks that are not an MCS
+track_idc: True
+idc_tb_area_thresh: 0                  # [km^2] the cold cloud shield must be larger (0: one pixel on any grid)
+idc_tb_duration_thresh: 1              # [hour]
+idc_core_area_thresh: 0                # [km^2] the largest convective core must be larger (0: one pixel)
+idc_pf_area_thresh: 0                  # [km^2] the largest PF must be larger (0: one pixel)
+idc_pf_durationthresh: 1               # [hour] with a convective core and a PF at the same time
+idc_pf_majoraxis_for_lifetime: 0       # [km] smallest PF that counts for pf_lifetime of an IDC (0: any PF)
+idc_tb_merge_duration: 6               # [hour] tracks shorter than this are folded into the IDC they merge into if they live completely within it, null: no folding
+idc_tb_split_duration: 6               # [hour] tracks shorter than this are folded into the IDC they split from if they live completely within it, null: no folding
+
+# Precipitation features and convective cores
+pf_rr_thres: 1.0                       # [mm/h]
+pf_min_area: 0                         # [km^2] smaller PFs are not used (0: one pixel; default: pf_link_area_thresh)
+core_rainrate_thresh: 0                # [mm/h] pixels of a convective core must have more rain, null: the radar alone
+mcs_core_min_area: 0                   # [km^2] smaller cores are not used (0: one pixel)
+pcp_thresh: 1.0                        # [mm/h] pcptracknumber
+heavy_rainrate_thresh: 10.0            # [mm/h]
+landfrac_thresh: [90, 100]             # [%]
+nmaxpf: 10
+dbz_thresh: 10                         # [dBZ] dbztracknumber
+# MCS lifecycle stages (robust step, Feng et al. 2019: pyflextrkr/mcs_lifecycle.py, single method; line = major axis of the largest convective core,
+# convective and stratiform areas summed over the PFs of the cold cloud shield)
+mcs_lifecycle_thresh: 0               # [hour] the MCS that live at least this long are staged (0: all)
+mcs_lifecycle_line_thresh: 100        # [km] a convective line: the largest convective core at least this long
+mcs_lifecycle_gap_hour: 1.0           # [hour] longer interruptions (neither line nor stratiform area at the floor) end a mature stage
+mcs_lifecycle_smooth_hour: 0.5        # [hour] running median of the inputs (hourly data: one sample, no smoothing)
+mcs_lifecycle_sf_stat: 'median'       # mature stage: stratiform area at least the median of the track
+mapfeature_mcs_number_varname: mcs_number   # pixel map mcs_number: the number of the MCS track (1, 2, 3, ... of the stats file) on the MCS mask, 0 elsewhere (null: not written)
+
+# Movement speed
+lag_for_speed: 1
+track_number_for_speed: 'dbztracknumber'
+track_field_for_speed: 'reflectivity_comp'
+min_size_thresh_for_speed: 20          # [pixels]
+max_speed_thresh: 50                   # [m/s]
+
+# Monthly statistics maps
+monthly_pcp_thresh: 0.01               # [mm/h]
+monthly_stats_level: 'all'             # 'basic': only the rain amounts, the hours with rain / CCS / PF, and the number of tracks (CCS and PF)
+monthly_files_per_task: 16             # pixel files that one Dask task reads
+
+# Output names
+feature_varname: 'feature_number'
+nfeature_varname: 'nfeatures'
+featuresize_varname: 'npix_feature'
+tracks_dimname: 'tracks'
+times_dimname: 'times'
+pf_dimname: 'nmaxpf'
+fillval: -9999
+mcstbstats_filebase: 'mcs_tracks_'
+mcspfstats_filebase: 'mcs_tracks_pf_'
+mcsrobust_filebase: 'mcs_tracks_robust_'
+mcsfinal_filebase: 'mcs_tracks_final_'
+pixeltracking_filebase: 'mcstrack_'

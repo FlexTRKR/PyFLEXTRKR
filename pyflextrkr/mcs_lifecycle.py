@@ -30,7 +30,7 @@ single (the default of the current configs, classify_lifecycle_single): one life
   mature    from the first to the last sample that meets the mature condition, interruptions included while the
             system is still there (line at or above the threshold or stratiform at or above the floor); a stretch
             where neither holds for longer than mcs_lifecycle_gap_hour ends the segment, the next sample that meets
-            the condition starts another one (a restart, counted by mature_segments);
+            the condition starts another one (a restart, counted by mature_segments); so does a stretch without data that is longer;
   decay     after the last mature sample of a segment until the next segment or the end of the track; never before
             the first mature stage.
 
@@ -183,18 +183,26 @@ def count_runs(stage, code):
     return int(np.sum(s[1:] & ~s[:-1]) + int(s[0])) if s.size else 0
 
 
-def mature_segments(stage):
+def mature_segments(stage, cycle=None):
     """
-    Number of separate mature runs of a stage array: 0 = none, 1 = one lifecycle, 2 or more = restarts (decay or redeveloping between).
+    Number of separate mature runs of a stage array: 0 = none, 1 = one lifecycle, 2 or more = restarts (decay or redeveloping, or a
+    long stretch without data, between).
 
     Args:
         stage: array-like of int
             Stage of each sample.
+        cycle: array-like of int (default: None = not used)
+            Cycle of each sample: two mature samples in a row with different cycles belong to different segments (the time between them
+            has no data, so that no sample has another stage).
 
     Returns:
         n: int
     """
-    return count_runs(stage, STAGE_MATURE)
+    if cycle is None:
+        return count_runs(stage, STAGE_MATURE)
+    mature, cycle = np.asarray(stage) == STAGE_MATURE, np.asarray(cycle)
+    # Two mature samples in a row of the same cycle are one segment
+    return int(mature.sum() - np.sum(mature[1:] & mature[:-1] & (cycle[1:] == cycle[:-1])))
 
 
 # Bits of lifecycle_upscale_flag: a quick filter for MCS that grow upscale naturally (the track starts as cloud or unorganized
@@ -621,13 +629,15 @@ def classify_lifecycle_single(conv_area, line_length, strat_area, time_resolutio
             for i, j in _false_runs(present):
                 if (t[j + 1] - t[i - 1]) - time_resolution <= gap_hour + 0.25 * time_resolution:
                     closed[i:j + 1] = True
+            # A stretch without data that is longer than the gap ends a segment too (nobody knows if the system was present)
+            no_data_after = np.append(np.diff(t) - time_resolution > gap_hour + 0.25 * time_resolution, False)
             segments, i = [], 0
             while i < n:
                 if not closed[i]:
                     i += 1
                     continue
                 j = i
-                while j + 1 < n and closed[j + 1]:
+                while j + 1 < n and closed[j + 1] and not no_data_after[j]:
                     j += 1
                 inside = candidates[(candidates >= i) & (candidates <= j)]
                 if inside.size > 0:

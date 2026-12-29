@@ -41,7 +41,6 @@ def match_tbpf_tracks(config):
     # PBC position adjustment (same logic as trackstats_driver for CCS meanlon)
     pbc_direction = config.get("pbc_direction", "none")
 
-    np.set_printoptions(threshold=np.inf)
     logger = logging.getLogger(__name__)
     logger.info("Matching Tb tracked MCS with precipitation to calculate PF statistics")
 

@@ -40,7 +40,7 @@ from pyflextrkr.rowstats import stats_exists
 from pyflextrkr.step_timing import timed_step
 
 STEPS = ("idfeature", "tracksingle", "gettracks", "trackstats", "identifymcs", "matchpf", "robustmcs", "regionprops", "mapfeature",
-         "speed", "dense_netcdf", "rainmap", "trackpcp", "preprocess", "remap", "remap_healpix", "regrid_mask")
+         "speed", "dense_netcdf", "rainmap", "monthly_stats", "trackpcp", "preprocess", "remap", "remap_healpix", "regrid_mask")
 
 
 def track_file_name(new_basetime, filebase="track_"):
@@ -313,10 +313,36 @@ def trackstats_ntracks(config):
 EMPTY_NOTE = "no tracks: none of the cloudid files of the period has a feature"
 
 
+# After a step that ran: a smaller fraction of its outputs than this is an error, and anything less than nearly all is a warning.
+# Frames that were skipped on purpose (miss_thresh, idclouds_hourly) count as done, so what is missing was lost
+MIN_FRACTION, WARN_FRACTION = 0.95, 0.995
+
+
+def _enough(n_ok, n_all, what):
+    """
+    Did a step that just ran make enough of its outputs? A single file that cannot be read is
+    tolerated in a long run, a step that lost more of its work is not.
+
+    Args:
+        n_ok, n_all: int
+            Number of outputs that are there and that were expected.
+        what: string
+            Text for the warning.
+
+    Returns:
+        ok: bool
+            False below MIN_FRACTION, or if there is no output; a warning in the log below WARN_FRACTION.
+    """
+    fraction = n_ok / max(n_all, 1)
+    if n_ok > 0 and MIN_FRACTION <= fraction < WARN_FRACTION:
+        logging.getLogger(__name__).warning(f"{what}: only {n_ok} of {n_all} ({100 * fraction:.1f} %), check the log of the step")
+    return n_ok > 0 and fraction >= MIN_FRACTION
+
+
 def _check_idfeature(config, strict):
     """
     The cloudid files of idfeature: one per input file of the period (frames skipped by miss_thresh, which the manifest
-    counts, excepted) when strict, at least one otherwise.
+    counts, excepted) when strict, at least MIN_FRACTION of them otherwise.
 
     Args:
         config: dictionary
@@ -339,8 +365,10 @@ def _check_idfeature(config, strict):
     manifest = read_idfeature_manifest(config, n_input)
     skipped = int(manifest["n_calls_skipped"]) if manifest is not None else 0
     message = f"{len(files)} cloudid files for {n_input} input files" + (f" ({skipped} frames skipped by miss_thresh)" if skipped else "")
-    # Inputs that cannot be read (or have no feature file) leave gaps, which the step logs; only an empty result is an error
-    return (len(files) + skipped == n_input and n_input > 0) if strict else len(files) > 0, message
+    if strict:
+        return len(files) + skipped == n_input and n_input > 0, message
+    # Inputs that cannot be read (or have no feature file) leave gaps, which the step logs: a warning, and an error below MIN_FRACTION
+    return len(files) > 0 and _enough(len(files) + skipped, n_input, "input files with a cloudid file"), message
 
 
 def _check_tracksingle(config, strict):
@@ -661,8 +689,10 @@ def _check_identifymcs_tb(config, strict):
     names, ntracks, message = _variables_and_tracks(config, config["mcstbstats_filebase"])
     if names is None:
         return False, message
-    missing = [v for v in ("mcs_status", "ccs_area", "track_duration") if v not in names]
-    return (not missing and ntracks > 0), (f"variables {missing} are missing" if missing else f"{ntracks} MCS tracks")
+    needed = ("mcs_status", "ccs_area", "track_duration") + (("track_type",) if config.get("track_idc", False) else ())
+    missing = [v for v in needed if v not in names]
+    return (not missing and ntracks > 0), (f"variables {missing} are missing" if missing else
+                                         f"{ntracks} MCS " + ("and IDC tracks" if config.get("track_idc", False) else "tracks"))
 
 
 def _check_matchpf(config, strict):
@@ -690,7 +720,7 @@ def _check_matchpf(config, strict):
             total = np.ma.filled(ds["total_rain"][:], np.nan).astype(float)
             n_entries = int(np.ma.filled(ds["track_duration"][:], 0).sum())
     n_matched = int(np.isfinite(total).sum())
-    return n_matched > 0, f"{n_matched} of {n_entries} entries ({100.0 * n_matched / max(n_entries, 1):.1f} %) have PF statistics"
+    return _enough(n_matched, n_entries, "entries of the tracks with PF statistics"), f"{n_matched} of {n_entries} entries ({100.0 * n_matched / max(n_entries, 1):.1f} %) have PF statistics"
 
 
 def _check_robustmcs(config, strict):
@@ -713,8 +743,22 @@ def _check_robustmcs(config, strict):
     names, ntracks, message = _variables_and_tracks(config, config["mcsrobust_filebase"])
     if names is None:
         return False, message
-    missing = [v for v in ("pf_mcsstatus", "pf_lifetime", "track_duration") if v not in names]
-    return (not missing and ntracks > 0), (f"variables {missing} are missing" if missing else f"{ntracks} robust MCS tracks")
+    needed = ("pf_mcsstatus", "pf_lifetime", "track_duration") + (("track_type", "idc_source", "mcs_number") if config.get("track_idc", False) else ())
+    # (the row tables of the radar definition have the lifecycle stages; the dense step writes them too)
+    needed += ("lifecycle_stage",) if config.get("robustmcs_definition") == "radar" else ()
+    missing = [v for v in needed if v not in names]
+    if missing:
+        return False, f"variables {missing} are missing"
+    if not config.get("track_idc", False):
+        return ntracks > 0, f"{ntracks} robust MCS tracks"
+    # With IDC the tracks are both types (only in row tables): count the MCS. A period without any can be right (e.g., a winter month)
+    rs, message = _open_rows(stats_output(config, config["mcsrobust_filebase"]))
+    if rs is None:
+        return False, message
+    nmcs = int(np.sum(np.asarray(rs["track_type"]) == 1))
+    if nmcs == 0 and ntracks > 0:
+        logging.getLogger(__name__).warning("robustmcs: no robust MCS in this period, only IDC")
+    return ntracks > 0, f"{nmcs} robust MCS and {ntracks - nmcs} IDC tracks"
 
 
 def _check_rainmap(config, strict):
@@ -743,6 +787,66 @@ def _check_rainmap(config, strict):
     if missing:
         return False, f"{len(missing)} of {len(files)} monthly files are missing or empty, e.g. {missing[0]}"
     return True, f"{len(files)} monthly files"
+
+
+def _check_monthly_stats(config, strict):
+    """
+    The monthly statistics maps: one file for every calendar month of the period that has pixel-level files (monthly_stats_driver).
+
+    Args:
+        config: dictionary
+            Loaded config of the run.
+        strict: bool
+            True: the question is whether the step can be skipped: the files must also be newer than the row tables of the final
+            statistics; False: whether the step that just ran produced its outputs.
+
+    Returns:
+        ok: bool
+            True if the outputs pass the check.
+        message: string
+            What was found (shown in the log).
+    """
+    from pyflextrkr.monthly_stats_driver import expected_outputs, stats_level
+    files = expected_outputs(config)
+    missing = [f for f in files if not os.path.isfile(f) or os.path.getsize(f) == 0]
+    if missing or not files:
+        return False, f"{len(missing)} of {len(files)} monthly files are missing or empty"
+    # Every file opens and has the maps of the level (basic: amounts and counts; all: also the statistics) for every type
+    needed = [f"{name}_{v}" for name in (("mcs", "idc") if config.get("track_idc", False) else ("mcs",))
+              for v in ("precipitation", "number_pf") + (() if stats_level(config) else ("lifetime_mean",))]
+    for path in files:
+        ds, message = _open(path)
+        if ds is None:
+            return False, message
+        with ds:
+            absent = [v for v in needed if v not in ds.variables]
+        if absent:
+            return False, f"{os.path.basename(path)}: variables {absent} are missing"
+    # Maps that are older than the statistics were made before the last run of the steps before
+    changed = _rows_mtime(stats_output(dict(config, stats_format="rows"), config["mcsfinal_filebase"])) if strict else None
+    old = [f for f in files if changed is not None and os.path.getmtime(f) < changed]
+    if old:
+        return False, f"{len(old)} of {len(files)} monthly files are older than the row tables"
+    return True, f"{len(files)} monthly files"
+
+
+def _rows_mtime(folder):
+    """
+    Time of the last change of the row tables.
+
+    Args:
+        folder: string
+            Path of the .rows folder.
+
+    Returns:
+        mtime: float or None
+            None if the folder has no tables or cannot be read.
+    """
+    try:
+        paths = [os.path.join(folder, name) for name in ("meta.json", "tracks.parquet", "entries.parquet")]
+        return max((os.path.getmtime(p) for p in paths if os.path.isfile(p)), default=None)
+    except OSError:
+        return None
 
 
 def _check_dense_netcdf(config, strict):
@@ -780,15 +884,9 @@ def _check_dense_netcdf(config, strict):
             return False, f"variables {missing} are missing"
     # A dense file that is older than the row tables was made before the last step that changed them
     if strict:
-        src = source_folder(config)
-        try:
-            src_mtimes = [os.path.getmtime(os.path.join(src, name))
-                          for name in ("meta.json", "tracks.parquet", "entries.parquet")
-                          if os.path.isfile(os.path.join(src, name))]
-            if not src_mtimes or os.path.getmtime(path) < max(src_mtimes):
-                return False, f"{os.path.basename(path)} is older than the row tables"
-        except OSError as err:
-            return False, f"cannot stat row tables: {err}"
+        changed = _rows_mtime(source_folder(config))
+        if changed is None or os.path.getmtime(path) < changed:
+            return False, f"{os.path.basename(path)} is older than the row tables"
     return True, f"{ntracks} tracks x {width} times"
 
 
@@ -837,7 +935,7 @@ def _check_unchecked(config, strict):
 
 CHECKS["dense_netcdf"] = _check_dense_netcdf
 CHECKS_TBPF = {"identifymcs": _check_identifymcs_tb, "matchpf": _check_matchpf, "robustmcs": _check_robustmcs, "rainmap": _check_rainmap,
-               "dense_netcdf": _check_dense_netcdf, "remap": _check_remap, "preprocess": _check_unchecked, "remap_healpix": _check_unchecked,
+               "monthly_stats": _check_monthly_stats, "dense_netcdf": _check_dense_netcdf, "remap": _check_remap, "preprocess": _check_unchecked, "remap_healpix": _check_unchecked,
                "regrid_mask": _check_unchecked}
 
 
@@ -937,7 +1035,8 @@ def run_step(step, config, state, func, client=None, **kwargs):
     return result
 
 
-STEPS_AFTER_TRACKSTATS = ("identifymcs", "matchpf", "robustmcs", "regionprops", "mapfeature", "speed", "dense_netcdf", "rainmap", "trackpcp",
+STEPS_AFTER_TRACKSTATS = ("identifymcs", "matchpf", "robustmcs", "regionprops", "mapfeature", "speed", "dense_netcdf", "rainmap", "monthly_stats",
+                          "trackpcp",
                           "remap_healpix", "regrid_mask")
 
 

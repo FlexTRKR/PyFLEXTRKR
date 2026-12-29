@@ -22,6 +22,7 @@ from pyflextrkr.identifymcs_radar import (
     find_mergesplit_parents,
     resolve_fragment_roots,
     release_noncoexisting_fragments,
+    split_fallback_parents,
     attach_fragments,
     classify_feature_class,
     classify_track_class,
@@ -448,12 +449,13 @@ class TestReleaseNoncoexistingFragments:
     """A fragment is folded into its root only if every time point exists on the root."""
 
     @staticmethod
-    def _run(parent_idx, basetime_full):
+    def _run(parent_idx, basetime_full, split_parent=None):
         parent_idx = np.array(parent_idx)
         is_fragment = parent_idx >= 0
         link_type = np.where(is_fragment, 'merge', '').astype('<U6')
         return release_noncoexisting_fragments(
             parent_idx, link_type, is_fragment, np.array(basetime_full, dtype=float),
+            None if split_parent is None else np.array(split_parent),
         )
 
     def test_fully_coexisting_fragment_stays_attached(self):
@@ -487,6 +489,48 @@ class TestReleaseNoncoexistingFragments:
         assert n_rel == 1
         assert not resolved[0] and resolved[1] and not resolved[2]
         assert root[1] == 2
+
+    def test_chain_is_folded_into_a_released_member_that_contains_it(self):
+        # A (0) -> B (1) -> M (2). A and B outlive M, and A lives within B: only B is released, and A is folded into B
+        # (both were released when all the failing candidates of a pass were released at once)
+        bt = [[300, 400, 0, 0], [200, 300, 400, 0], [100, 200, 300, 0]]
+        parent, link, root, resolved, n_rel = self._run([1, 2, -1], bt)
+        assert n_rel == 1
+        assert resolved.tolist() == [True, False, False] and root.tolist() == [1, 1, 2]
+        assert parent[0] == 1 and link.tolist() == ['merge', '', '']
+
+    def test_merge_candidate_that_does_not_fit_is_folded_into_the_track_it_split_from(self):
+        # Track 0 splits from 1 (100-400) at 200 and merges into 2, which starts at 300
+        bt = [[200, 300, 0, 0], [100, 200, 300, 400], [300, 400, 500, 0]]
+        parent, link, root, resolved, n_rel = self._run([2, -1, -1], bt, split_parent=[1, -1, -1])
+        assert n_rel == 0 and resolved.tolist() == [True, False, False]
+        assert root[0] == 1 and parent[0] == 1 and link[0] == 'split'
+        # If it lives within the track it merges into, that link is used
+        _, link, root, _, _ = self._run([2, -1, -1], [[300, 400, 0, 0]] + bt[1:], split_parent=[1, -1, -1])
+        assert root[0] == 2 and link[0] == 'merge'
+        # If it fits in neither, it is released
+        _, link, root, resolved, n_rel = self._run([2, -1, -1], [[200, 300, 600, 0]] + bt[1:], split_parent=[1, -1, -1])
+        assert n_rel == 1 and not resolved.any() and root[0] == 0 and link[0] == ''
+
+    def test_second_choice_needs_a_short_unprotected_track_with_a_split_link(self):
+        lifetime, split = np.array([1.0, 1.0, 9.0, 1.0]), np.array([3.0, 3.0, 3.0, np.nan])
+        got = split_fallback_parents(lifetime, split, np.array([False, True, False, False]), 6.0)
+        assert got.tolist() == [2, -1, -1, -1]
+
+    @pytest.mark.parametrize("seed", range(5))
+    def test_random_links_leave_every_time_point_in_a_kept_track(self, seed):
+        # Random links with chains and cycles: the folding ends, and every folded track lives within a track that is kept
+        rng = np.random.default_rng(seed)
+        n = 200
+        start, hours = rng.integers(1, 12, n), rng.integers(1, 6, n)
+        bt = np.where(np.arange(5) < hours[:, None], start[:, None] + np.arange(5), 0)
+        merge = np.where(rng.random(n) < 0.7, rng.integers(0, n, n), -1)
+        split = np.where(rng.random(n) < 0.5, rng.integers(0, n, n), -1)
+        parent, link, root, resolved, n_rel = self._run(merge, bt, split_parent=split)
+        assert 0 < n_rel < n and (link == 'split').any() and (link == 'merge').any()
+        for i in range(n):
+            assert not resolved[root[i]] and set(bt[i][bt[i] > 0]) <= set(bt[root[i]])
+            assert (link[i] != '') == resolved[i] == (parent[i] >= 0)
 
     def test_release_reroots_downstream_fragment_until_fixed_point(self):
         # A (0) -> B (1) -> R (2). B does not coexist with R, so it is released; A then
@@ -529,7 +573,7 @@ class TestReleaseNoncoexistingFragments:
         # A <-> B with identical times: one becomes the anchor and must not keep a link to itself
         bt = [[100, 200], [100, 200]]
         parent, link, root, resolved, n_rel = self._run([1, 0], bt)
-        assert n_rel == 0
+        assert n_rel == 1            # the anchor is a candidate that stays a track
         assert resolved.sum() == 1
         anchor = int(np.where(~resolved)[0][0])
         assert parent[anchor] == -1 and link[anchor] == ''

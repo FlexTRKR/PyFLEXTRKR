@@ -15,6 +15,7 @@ tables equal what dense_to_rows makes of the dense output.
 
 Author: Zhe Feng | zhe.feng@pnnl.gov
 """
+import functools
 import logging
 import os
 import shutil
@@ -25,7 +26,7 @@ import numpy as np
 
 from pyflextrkr.identifymcs_radar import (
     MCS_NUMBER_LONG_NAME, classify_feature_class, classify_track_class, number_mcs_tracks, find_mergesplit_parents, identify_mcs_periods_by_method, mcs_size_test_text, mcs_size_varname,
-    mcs_params_from_config, resolve_fragment_roots,
+    mcs_params_from_config, fold_coexisting_fragments, split_fallback_parents,
 )
 from pyflextrkr.rowstats import FRAGMENT_KINDS, TableBuilder, gather_index, load_sparse_entries, write_rows
 from pyflextrkr.smooth_trajectory import smooth_trajectory
@@ -37,7 +38,7 @@ ATTRS_1D = {
 }
 
 
-def release_noncoexisting_fragments_flat(parent_idx, link_type, is_fragment, basetime, offsets):
+def release_noncoexisting_fragments_flat(parent_idx, link_type, is_fragment, basetime, offsets, split_parent_idx=None):
     """
     Flat version of identifymcs_radar.release_noncoexisting_fragments: keep a candidate fragment only if every one of its time
     points can be painted into its resolved root track, otherwise release it so that it stays a standalone track.
@@ -49,46 +50,21 @@ def release_noncoexisting_fragments_flat(parent_idx, link_type, is_fragment, bas
             Base time of every entry (0 or NaN = no data), track after track.
         offsets: int array [ntracks + 1]
             Start of every track in the flat arrays plus the end of the last.
+        split_parent_idx: int array [ntracks] (default: None = no second choice)
+            From split_fallback_parents: tried before a merge candidate is released.
 
     Returns:
         parent_idx, link_type, root_idx, is_fragment_resolved, n_released:
             As the dense function: parent and link type of the resolved fragments (-1 and '' for the other tracks), the final
             root of every track, the final fragment flags and the number of candidates that were released.
     """
-    parent_idx, link_type, is_fragment = parent_idx.copy(), link_type.copy(), is_fragment.copy()
-    valid_cache = {}
-
+    @functools.lru_cache(maxsize=None)
     def valid_times(i):
-        """
-        Base times of the valid entries of track i (not 0, not NaN), computed once and kept.
+        """The base times of track i (int) that are not 0 and not NaN, as a frozenset."""
+        row = basetime[offsets[i]:offsets[i + 1]]
+        return frozenset(row[(row != 0) & (~np.isnan(row))].tolist())
 
-        Args:
-            i: int
-                Track index.
-
-        Returns:
-            times: numpy array of float
-        """
-        if i not in valid_cache:
-            row = basetime[offsets[i]:offsets[i + 1]]
-            valid_cache[i] = row[(row != 0) & (~np.isnan(row))]
-        return valid_cache[i]
-
-    n_released = 0
-    while True:
-        root_idx, is_fragment_resolved = resolve_fragment_roots(parent_idx, is_fragment)
-        released = [i for i in np.where(is_fragment_resolved)[0]
-                    if not np.all(np.isin(valid_times(i), valid_times(int(root_idx[i]))))]
-        if len(released) == 0:
-            break
-        is_fragment[released] = False
-        parent_idx[released] = -1
-        link_type[released] = ''
-        n_released += len(released)
-
-    parent_idx[~is_fragment_resolved] = -1
-    link_type[~is_fragment_resolved] = ''
-    return parent_idx, link_type, root_idx, is_fragment_resolved, n_released
+    return fold_coexisting_fragments(parent_idx, link_type, is_fragment, valid_times, split_parent_idx)
 
 
 def attach_fragments_flat(root_idx, link_type, basetime, cloudnumber, track_status, area, offsets, keep_track_indices,
@@ -303,7 +279,8 @@ def identifymcs_radar_rows(config):
         track_lifetime_hr, end_merge_tracknumber, start_split_tracknumber, is_protected=is_mcs,
         merge_duration_thresh=mcs_merge_duration, split_duration_thresh=mcs_split_duration)
     parent_idx, link_type, root_idx, is_fragment_resolved, n_released = release_noncoexisting_fragments_flat(
-        parent_idx, link_type, is_fragment, basetime, offsets)
+        parent_idx, link_type, is_fragment, basetime, offsets,
+        split_parent_idx=split_fallback_parents(track_lifetime_hr, start_split_tracknumber, is_mcs, mcs_split_duration))
     if n_released > 0:
         logger.info(f"{n_released} merge/split candidate(s) kept as standalone tracks: "
                     f"their time points do not all coexist with their resolved root track.")

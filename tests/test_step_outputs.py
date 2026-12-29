@@ -88,8 +88,8 @@ def test_idfeature_counts_cloudid_files_against_inputs(run):
     assert so.check_step_outputs("idfeature", config)[0]
     os.remove(f"{config['tracking_outpath']}{info['names'][5]}")
     ok_strict, message = so.check_step_outputs("idfeature", config, strict=True)
-    ok_after, _ = so.check_step_outputs("idfeature", config, strict=False)
-    assert not ok_strict and ok_after and "11 cloudid files for 12 input files" in message
+    ok_after, _ = so.check_step_outputs("idfeature", config, strict=False)       # 1 of 12 is more than the 5 % that may be lost
+    assert not ok_strict and not ok_after and "11 cloudid files for 12 input files" in message
 
 
 def test_tracksingle_finds_a_missing_track_file(run):
@@ -292,7 +292,7 @@ def test_idfeature_manifest_counts_the_frames_skipped_by_miss_thresh(run):
     # a file that is missing without having been skipped is still found
     os.remove(f"{config['tracking_outpath']}{names[6]}")
     assert not so.check_step_outputs("idfeature", config, strict=True)[0]
-    assert so.check_step_outputs("idfeature", config, strict=False)[0]
+    assert not so.check_step_outputs("idfeature", config, strict=False)[0]
 
 
 def test_a_period_without_features_passes_with_a_warning_and_skips_the_later_steps(tmp_path, caplog):
@@ -395,7 +395,7 @@ def test_tbpf_checks_of_the_dense_statistics_files(run):
     assert not ok and message == "0 of 6 entries (0.0 %) have PF statistics"
     matched = np.array([[1.0, 0.0], [np.nan, 2.0], [3.0, np.nan]])
     _write_nc(pf, dims, dict(unmatched, total_rain=(tt, matched)))
-    assert so.check_step_outputs("matchpf", config) == (True, "4 of 6 entries (66.7 %) have PF statistics")
+    assert so.check_step_outputs("matchpf", config) == (False, "4 of 6 entries (66.7 %) have PF statistics")
     # robustmcs
     robust = _stats_path(config, "mcs_tracks_robust_")
     assert "does not exist" in so.check_step_outputs("robustmcs", config)[1]
@@ -427,7 +427,7 @@ def test_tbpf_checks_of_the_row_folders(run):
     assert not ok and message == "0 of 6 entries (0.0 %) have PF statistics"
     _write_rows_tables(pf, {"track_duration": [2, 2, 2]}, {"total_rain": [1.0, 0, np.nan, 2, 3, np.nan], "pf_npf": np.zeros(6)},
                        entries3d={"pf_area": pf3})
-    assert so.check_step_outputs("matchpf", config) == (True, "4 of 6 entries (66.7 %) have PF statistics")
+    assert so.check_step_outputs("matchpf", config) == (False, "4 of 6 entries (66.7 %) have PF statistics")
     _write_rows_tables(pf, {"track_duration": [2, 2, 2]}, {"total_rain": np.ones(6), "pf_npf": np.zeros(6)})
     assert "variables ['pf_area'] are missing" in so.check_step_outputs("matchpf", config)[1]
     # robustmcs
@@ -479,3 +479,70 @@ def test_idfeature_driver_writes_the_manifest_for_tbpf_so_that_a_skipped_frame_d
     assert len(calls) == len(names)
     ok, message = so.check_step_outputs("idfeature", config, strict=True)
     assert ok and "(1 frames skipped by miss_thresh)" in message
+
+
+def test_a_step_that_lost_much_of_its_work_does_not_pass(run, caplog):
+    """After the step: a small gap is a warning, more than 5 % of lost outputs an error."""
+    info, config, _ = run
+    assert so._enough(1000, 1000, "files") and so._enough(995, 1000, "files") and not caplog.text
+    assert so._enough(95, 100, "files") and "only 95 of 100 (95.0 %)" in caplog.text
+    assert not so._enough(94, 100, "files") and not so._enough(0, 0, "files")
+    # One of 12 cloudid files is lost: an error; the same frame skipped on purpose (in the manifest): complete
+    os.remove(f"{config['tracking_outpath']}{info['names'][5]}")
+    ok, message = so.check_step_outputs("idfeature", config, strict=False)
+    assert not ok and "11 cloudid files for 12 input files" in message
+    so.write_idfeature_manifest(config, 12, ["file"] * 11 + [None])
+    assert so.check_step_outputs("idfeature", config, strict=False)[0]
+    # The same for the entries of the tracks that matchpf found in the cloudid files
+    config = _tbpf(config, stats_format="rows")
+    os.makedirs(config["stats_outpath"], exist_ok=True)
+    _write_rows_tables(so.stats_output(config, "mcs_tracks_pf_"), {"track_duration": [2, 2, 2]},
+                       {"total_rain": [1.0, 0] + [np.nan] * 4, "pf_npf": np.zeros(6)}, entries3d={"pf_area": np.ones((6, 2))})
+    ok, message = so.check_step_outputs("matchpf", config)
+    assert not ok and message == "2 of 6 entries (33.3 %) have PF statistics"
+
+
+def test_robustmcs_counts_the_mcs_and_the_idc(run, caplog):
+    """With track_idc the tables have both types; a period with IDC only passes with a warning."""
+    info, config, _ = run
+    config = _tbpf(config, stats_format="rows", track_idc=True)
+    os.makedirs(config["stats_outpath"], exist_ok=True)
+    folder = so.stats_output(config, "mcs_tracks_robust_")
+    tracks = {"track_duration": [2, 2, 2], "pf_lifetime": [1, 2, 3], "idc_source": [0, 1, 1], "mcs_number": [1, 0, 0]}
+    _write_rows_tables(folder, dict(tracks, track_type=[1, 2, 2]), {"pf_mcsstatus": np.ones(6)})
+    assert so.check_step_outputs("robustmcs", config) == (True, "1 robust MCS and 2 IDC tracks") and not caplog.text
+    _write_rows_tables(folder, dict(tracks, track_type=[2, 2, 2]), {"pf_mcsstatus": np.ones(6)})
+    assert so.check_step_outputs("robustmcs", config) == (True, "0 robust MCS and 3 IDC tracks") and "no robust MCS" in caplog.text
+
+
+def test_monthly_stats_checks_the_files_the_level_and_the_age(run, monkeypatch):
+    """Empty, unreadable, incomplete and outdated monthly maps are not skipped."""
+    from pyflextrkr import monthly_stats_driver
+    info, config, tmp_path = run
+    config = _tbpf(config, stats_format="rows", track_idc=True)
+    os.makedirs(config["stats_outpath"], exist_ok=True)
+    final = so.stats_output(config, config["mcsfinal_filebase"])
+    _write_rows_tables(final, {"track_duration": [2, 2, 2]}, {"movement_speed": np.ones(6)})
+    files = [str(tmp_path / f"map{i}.nc") for i in (1, 2)]
+    monkeypatch.setattr(monthly_stats_driver, "expected_outputs", lambda cfg: files)
+    check = lambda strict=True, **keys: so.check_step_outputs("monthly_stats", dict(config, **keys), strict=strict)
+    basic = [f"{name}_{v}" for name in ("mcs", "idc") for v in ("precipitation", "number_pf")]
+    full = basic + ["mcs_lifetime_mean", "idc_lifetime_mean"]
+    write = lambda path, names: _write_nc(path, {"x": 1}, {v: (("x",), [1.0]) for v in names})
+    # One file is missing, then empty, then not a netCDF file
+    write(files[0], full)
+    assert check() == (False, "1 of 2 monthly files are missing or empty")
+    open(files[1], "w").close()
+    assert check() == (False, "1 of 2 monthly files are missing or empty")
+    with open(files[1], "w") as f:
+        f.write("no netCDF")
+    assert not check()[0] and "cannot be read" in check()[1]
+    # Maps of level basic are not enough for level all; the other way round they are
+    write(files[1], basic)
+    assert "['mcs_lifetime_mean', 'idc_lifetime_mean'] are missing" in check()[1]
+    assert check(monthly_stats_level="basic")[0]
+    write(files[1], full)
+    assert check() == (True, "2 monthly files")
+    # Older than the statistics: made again, but no error right after the step
+    os.utime(files[0], (1, 1))
+    assert check() == (False, "1 of 2 monthly files are older than the row tables") and check(strict=False)[0]

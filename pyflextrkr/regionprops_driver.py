@@ -343,7 +343,7 @@ def compute_regionprops(config):
         lifecycle_stage[nt, :n] = stage
         lifecycle_cycle[nt, :n] = cyc
         lifecycle_index[nt, :] = lc_idx
-        lifecycle_nmature[nt] = mature_segments(stage)
+        lifecycle_nmature[nt] = mature_segments(stage, cyc)
         lifecycle_erratic_flag[nt] = int(lifecycle_nmature[nt] >= 2)
         if lifecycle_method(params) == 'single':
             upscale, *times = upscale_growth(stage, time_hours, params['mcs_upscale_min_mature_hour'])

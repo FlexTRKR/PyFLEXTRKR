@@ -33,7 +33,6 @@ def idvorticity_era5(
     vor_thresh = config.get("vor_thresh")
     min_npix = config.get("min_npix")
 
-    np.set_printoptions(threshold=np.inf)
     logger = logging.getLogger(__name__)
 
     fillval = config["fillval"]

@@ -382,3 +382,51 @@ def test_periods_of_any_length_make_a_campaign(tmp_path):
     assert [j["name"] for j in jobs] == ["track20250822", "track20250823", "track20250824", "stats20250822_20250824"]
     stitch = [line for line in _read(jobs[-1]["script"]).splitlines() if "stitch_tracknumbers.py" in line][0]
     assert "tracknumbers_20250822.0000_20250825.0000.nc" in stitch and "tracknumbers_20250823.0000_20250824.0000.nc" in stitch
+
+
+def test_mcs_idc_template_is_the_example_and_runs_the_monthly_maps_last(tmp_path):
+    """The campaign template of the MCS-IDC tracking has the parameters of the example config; only the stats job makes the monthly maps."""
+    import yaml
+    folder = os.path.dirname(os.path.abspath(G.__file__))
+    read = lambda name: yaml.safe_load(open(os.path.join(folder, name)))
+    template, example = read("config_mcs_idc_mrms_template.yml"), read("config_mcs_idc_mrms_example.yml")
+    assert {k for k in set(template) | set(example) if template.get(k) != example.get(k)} == {"tracking_path_name", "nprocesses"}
+    jobs = G.build_campaign(G.month_range("2021-01", "2021-02"), os.path.join(folder, "config_mcs_idc_mrms_template.yml"), str(tmp_path / "c"),
+                            input_dir="/in", root_path=str(tmp_path / "out"), account="x", stats_nodes=2)
+    configs = {j["kind"]: yaml.safe_load(open(j["config"])) for j in jobs}
+    assert configs["track"]["run_monthly_stats"] is False and configs["stats"]["run_monthly_stats"] is True
+    assert jobs[-1]["kind"] == "stats" and jobs[-1]["needs"] == ["track202101", "track202102"]
+
+
+def test_the_single_layout_is_one_job_of_all_steps_per_chunk_on_one_node(tmp_path):
+    """--layout single: one job per chunk with all the steps over the whole chunk, no links and no stitching, on the single-node template."""
+    jobs = _campaign(tmp_path, start="2009-01", end="2010-12", layout="single", chunk_size=12)   # two years, chunks of 12 months
+    assert [(j["name"], j["kind"], j["needs"]) for j in jobs] == [("all200901_200912", "month", []), ("all201001_201012", "month", [])]
+    config = yaml.safe_load(_read(jobs[0]["config"]))
+    # The period of the year: the first hour of January to the first hour of the next January (as the stats job of the split layout)
+    assert (config["startdate"], config["enddate"]) == ("20090101.0000", "20100101.0000")
+    assert config["tracking_path_name"].endswith("2009-01_2009-12") and config["run_parallel"] == 1
+    assert [k for k in config if k.startswith("run_") and config[k] is True] == [
+        "run_idfeature", "run_tracksingle", "run_gettracks", "run_trackstats", "run_identifymcs", "run_matchpf", "run_robustmcs",
+        "run_mapfeature", "run_speed", "run_dense_netcdf", "run_rainmap"]
+    script = _read(jobs[0]["script"])
+    assert "link_period_folders" not in script and "stitch_tracknumbers" not in script and "#SBATCH --nodes=1" in script
+    # A chunk of one month is the plain job of the month in both layouts
+    plain = _campaign(tmp_path / "plain", start="2009-03", end="2009-03", layout="single")
+    assert [(j["name"], j["kind"]) for j in plain] == [("month200903", "month")]
+    with pytest.raises(SystemExit, match="layout"):
+        _campaign(tmp_path / "bad", layout="monthly")
+
+
+def test_the_command_line_default_is_the_split_layout(tmp_path, monkeypatch, capsys):
+    """The generator without --layout writes the track jobs and the stats job; --layout single writes one job per year."""
+    base = ["generate", "-s", "2009-01", "-e", "2009-12", "-c", TEMPLATE, "--account", "m9999", "--input-dir", str(tmp_path / "in")]
+    # Default (split): 12 monthly track jobs and one stats job that stitches them
+    monkeypatch.setattr(sys, "argv", base + ["-o", str(tmp_path / "a"), "--root-path", str(tmp_path / "ra")])
+    assert G.main() == 0
+    names = [j["name"] for j in json.load(open(tmp_path / "a" / "jobs.json"))]
+    assert names[:2] == ["track200901", "track200902"] and names[-1] == "stats200901_200912" and len(names) == 13
+    # --layout single: one job of all the steps for the year
+    monkeypatch.setattr(sys, "argv", base + ["-o", str(tmp_path / "b"), "--root-path", str(tmp_path / "rb"), "--layout", "single"])
+    assert G.main() == 0
+    assert [j["name"] for j in json.load(open(tmp_path / "b" / "jobs.json"))] == ["all200901_200912"]

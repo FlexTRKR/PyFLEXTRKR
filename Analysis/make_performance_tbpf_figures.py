@@ -44,16 +44,16 @@ SURFACE, INK, INK2, GRID = "#fcfcfb", "#0b0b0b", "#52514e", "#e4e3df"
 # The steps of the jobs: the track jobs, the stats job up to speed, the post-processing inside the stats job
 TRACK_STEPS = ("remap", "idfeature", "tracksingle", "gettracks")
 STATS_STEPS = ("trackstats", "identifymcs", "matchpf", "robustmcs", "mapfeature", "speed")
-POST_STEPS = ("dense_netcdf", "rainmap", "trackpcp")
+POST_STEPS = ("dense_netcdf", "rainmap", "monthly_stats", "trackpcp")
 # The color of a step is the same in every figure: the categorical slots in their validated order (matchpf takes the slot of the regionprops step of
 # the CONUS figures), the robust MCS step a darker tint of the identifymcs slot (the serial MCS steps are one family), the setup neutral gray, the two
 # post-processing steps a teal ramp, the dense netCDF step (between speed and the rain maps) a violet that the validator passes against both neighbours
 STEP_COLOR = {"remap": "#5c5a55", "idfeature": "#2a78d6", "tracksingle": "#eb6834", "gettracks": "#1baf7a", "trackstats": "#eda100", "identifymcs": "#e87ba4",
               "matchpf": "#008300", "robustmcs": "#b8457a", "mapfeature": "#6250d6", "speed": "#e34948", "setup": "#9a9993",
-              "dense_netcdf": "#8e6bbf", "rainmap": "#25a6ad", "trackpcp": "#0e6f78"}
-STEP_LABEL = {"setup": "setup + stitch", "dense_netcdf": "dense netCDF"}
+              "dense_netcdf": "#8e6bbf", "rainmap": "#25a6ad", "monthly_stats": "#a0703c", "trackpcp": "#0e6f78"}
+STEP_LABEL = {"setup": "setup + stitch", "dense_netcdf": "dense netCDF", "monthly_stats": "monthly maps"}
 # What each post-processing step makes, for the label of the post-processing row
-STEP_WHAT = {"dense_netcdf": "dense netCDF file", "rainmap": "rain maps", "trackpcp": "precipitation accumulated along the tracks"}
+STEP_WHAT = {"dense_netcdf": "dense netCDF file", "rainmap": "rain maps", "monthly_stats": "monthly maps of the MCS and IDC", "trackpcp": "precipitation accumulated along the tracks"}
 # Texts that stick out of the figure are an error when this is True (the tests), a warning otherwise
 STRICT = False
 
@@ -419,6 +419,22 @@ def nodes_text(nodes):
     return " and ".join(str(n) for n in nodes) + (" node" if nodes == [1] else " nodes")
 
 
+def nh_text(value, total):
+    """
+    Node-hours as text: one decimal, two for a small campaign (less than 5 node-hours), whose steps would all be 0.0 or 0.1.
+
+    Args:
+        value: float
+            The node-hours.
+        total: float
+            The node-hours charged for the whole campaign.
+
+    Returns:
+        text: string
+    """
+    return f"{value:.{2 if total < 5 else 1}f}"
+
+
 def counts_text(data):
     """
     The counts of the output checks as a line for the subtitle.
@@ -434,7 +450,12 @@ def counts_text(data):
     c, parts = data.get("counts") or {}, []
     if c.get("cloudid_files"):
         parts.append(f"{c['cloudid_files']:,} frames")
-    for key, name in (("trackstats_tracks", "tracks"), ("identifymcs_mcs_tb", "Tb MCS"), ("robustmcs_mcs_robust", "robust MCS")):
+    names = [("trackstats_tracks", "tracks"), ("identifymcs_mcs_tb", "Tb MCS"), ("robustmcs_mcs_robust", "robust MCS")]
+    if c.get("robustmcs_idc"):
+        # MCS-IDC workflow: the tables hold the MCS and the isolated deep convection (IDC) together
+        c = dict(c, mcs=c["robustmcs_mcs_robust"] - c["robustmcs_idc"])
+        names[1:] = [("mcs", "MCS"), ("robustmcs_idc", "IDC")]
+    for key, name in names:
         if c.get(key):
             parts.append(f"{c[key]:,} {name}" if c[key] < 1e6 else f"{c[key] / 1e6:.2f} million {name}")
     return ", ".join(parts)
@@ -478,6 +499,7 @@ def fig_campaign(data, outdir, name):
     """
     d = data["derived"]
     c = campaign_rows(d)
+    charged = c["totals"]["charged_nh"]
     njobs, nodes = len(c["jobs"]), c["nodes"]
     track_nodes = c["jobs"][0]["nodes"]
     # The compute time of the tracking (rows 1 and 2): the longest track job and the stats job up to speed (no queue waits)
@@ -504,21 +526,21 @@ def fig_campaign(data, outdir, name):
     # Right-hand labels of the rows: measured, so that the axis is as long as the bars and these texts need
     wall_stats_h = sum(seg[2] for seg in c["stats_rows"]) / 60.0
     wall_post_h = sum(seg[2] for seg in c["post_rows"]) / 60.0
-    labels = {"track": (f"{c['job_min_mean']:.1f} min of steps per job", f"({c['totals']['track_nh']:.1f} node-hours: {njobs} jobs × {track_nodes} node)"),
-              "stats": (f"{wall_stats_h:.2f} h", f"({c['totals']['stats_nh']:.1f} node-hours: {nodes} nodes)"),
-              "post": (f"{wall_post_h:.2f} h", f"({c['totals']['post_nh']:.1f} node-hours: {nodes_text(c['post_nodes'])})")}
+    labels = {"track": (f"{c['job_min_mean']:.1f} min of steps per job", f"({nh_text(c['totals']['track_nh'], charged)} node-hours: {njobs} jobs × {track_nodes} node)"),
+              "stats": (f"{wall_stats_h:.2f} h", f"({nh_text(c['totals']['stats_nh'], charged)} node-hours: {nodes} nodes)"),
+              "post": (f"{wall_post_h:.2f} h", f"({nh_text(c['totals']['post_nh'], charged)} node-hours: {nodes_text(c['post_nodes'])})")}
     sd_nh = njobs * c["job_min_sd"] / 60.0 * track_nodes
     label_in = {}
     for key, (big, small) in labels.items():
         label_in[key] = max(text_size_in(fig, big, fontsize=10.5, fontweight="bold")[0], text_size_in(fig, small, fontsize=9)[0])
     # The texts right of the braces (their widths set the room that the bars may take): the tracking compute time and node-hours, the post-processing cost
     tracking_nh = c["totals"]["track_nh"] + c["totals"]["stats_nh"]
-    with_them = f"with them: {c['compute_min'] / 60.0:.1f} h of compute, {tracking_nh + c['totals']['post_nh']:.1f} node-hours"
-    brace_text_in = max(text_size_in(fig, f"{tracking_compute_h:.1f} h of compute", fontsize=13.5, fontweight="bold")[0],
+    with_them = f"with them: {nh_text(c['compute_min'] / 60.0, charged)} h of compute, {nh_text(tracking_nh + c['totals']['post_nh'], charged)} node-hours"
+    brace_text_in = max(text_size_in(fig, f"{nh_text(tracking_compute_h, charged)} h of compute", fontsize=13.5, fontweight="bold")[0],
                         text_size_in(fig, "longest track job + stats job up to speed", fontsize=9)[0],
                         text_size_in(fig, "tracking: all jobs, hours × nodes", fontsize=9)[0],
-                        text_size_in(fig, f"{tracking_nh:.1f} node-hours", fontsize=13.5)[0],
-                        text_size_in(fig, f"+ {wall_post_h:.2f} h, + {c['totals']['post_nh']:.1f} node-hours", fontsize=11.5, fontweight="bold")[0] if c["post_rows"] else 0.0,
+                        text_size_in(fig, f"{nh_text(tracking_nh, charged)} node-hours", fontsize=13.5)[0],
+                        text_size_in(fig, f"+ {wall_post_h:.2f} h, + {nh_text(c['totals']['post_nh'], charged)} node-hours", fontsize=11.5, fontweight="bold")[0] if c["post_rows"] else 0.0,
                         (text_size_in(fig, with_them, fontsize=9)[0] - 0.18) if c["post_rows"] else 0.0)
     # The axis: every row (its bars + whisker + label) and the brace with its text fit; node-hours per inch follow from that
     # Loop over the rows: the scale (inches per node-hour) at which this row's bar, its whisker (track row), its label, the brace and the brace
@@ -557,7 +579,7 @@ def fig_campaign(data, outdir, name):
         for step, nh, wall_min in segs:
             bar(ax, 0, left, nh, bar_h, STEP_COLOR[step])
             minutes_text = f"{wall_min:.0f} min"
-            hours_text = f"({nh:.1f} node-h)"
+            hours_text = f"({nh_text(nh, charged)} node-h)"
             if wall_min < 1.0:
                 short.append(f"{STEP_LABEL.get(step, step)} {wall_min * 60:.0f} s")
             elif nh * inch_per_unit >= 0.66:
@@ -649,9 +671,9 @@ def fig_campaign(data, outdir, name):
     tip_x = curly_brace(fig, top_pt[0], bot_pt[1], top_pt[1], 0.34, INK2)
     mid_y = 0.5 * (top_pt[1] + bot_pt[1])
     t = fig.dpi_scale_trans
-    for dy, text, kwargs in ((0.22, f"{tracking_compute_h:.1f} h of compute", dict(fontsize=13.5, fontweight="bold", color=INK)),
+    for dy, text, kwargs in ((0.22, f"{nh_text(tracking_compute_h, charged)} h of compute", dict(fontsize=13.5, fontweight="bold", color=INK)),
                              (-0.06, "longest track job + stats job up to speed", dict(fontsize=9, color=INK2)),
-                             (-0.40, f"{tracking_nh:.1f} node-hours", dict(fontsize=13.5, color=INK)),
+                             (-0.40, f"{nh_text(tracking_nh, charged)} node-hours", dict(fontsize=13.5, color=INK)),
                              (-0.68, "tracking: all jobs, hours × nodes", dict(fontsize=9, color=INK2))):
         fig.add_artist(matplotlib.text.Text(tip_x + 0.18, mid_y + dy, text, transform=t, ha="left", va="center", **kwargs))
     if c["post_rows"]:
@@ -659,7 +681,7 @@ def fig_campaign(data, outdir, name):
         bot3 = inv.transform(axes[2].transData.transform((x_b, -bar_h / 2)))
         tip3 = curly_brace(fig, top3[0], bot3[1], top3[1], 0.2, INK2)
         mid3 = 0.5 * (top3[1] + bot3[1])
-        fig.add_artist(matplotlib.text.Text(tip3 + 0.18, mid3 + 0.10, f"+ {wall_post_h:.2f} h, + {c['totals']['post_nh']:.1f} node-hours", transform=t, ha="left",
+        fig.add_artist(matplotlib.text.Text(tip3 + 0.18, mid3 + 0.10, f"+ {wall_post_h:.2f} h, + {nh_text(c['totals']['post_nh'], charged)} node-hours", transform=t, ha="left",
                                             va="center", fontsize=11.5, fontweight="bold", color=INK))
         fig.add_artist(matplotlib.text.Text(tip3 + 0.18, mid3 - 0.17, with_them, transform=t, ha="left", va="center", fontsize=9, color=INK2))
 
@@ -672,8 +694,8 @@ def fig_campaign(data, outdir, name):
             f" min, together {c['job_min_mean']:.1f} ± {c['job_min_sd']:.1f}; the bar is {njobs} × these means, the whisker {njobs} × the SD of the monthly total.",
             "In the segments: the wall-clock minutes of the step and (its node-hours). Wall-clock times are the run times of the jobs; queue waits are not counted.",
             "Node-hours count every node of a job during every step, also the serial ones of the stats job.",
-            f"The step times drawn add to {c['totals']['track_nh'] + c['totals']['stats_nh'] + c['totals']['post_nh']:.1f} of the {c['totals']['charged_nh']:.1f} node-hours charged; "
-            f"the rest ({c['other_nh']:.1f}) is the start and shutdown of the jobs and the checks between the steps. node-h = node-hours."]
+            f"The step times drawn add to {nh_text(c['totals']['track_nh'] + c['totals']['stats_nh'] + c['totals']['post_nh'], charged)} of the {nh_text(c['totals']['charged_nh'], charged)} node-hours charged; "
+            f"the rest ({nh_text(c['other_nh'], charged)}) is the start and shutdown of the jobs and the checks between the steps. node-h = node-hours."]
     started = (f"the {njobs} track jobs started over {d['track_start_spread_min']:.0f} min as nodes became free" if d["track_start_spread_min"] >= 1.0
                else f"the {njobs} track jobs all started at the same time")
     note.append(f"Compute time = the longest track job + the stats job (+ the post job): {c['compute_min'] / 60.0:.2f} h. Queue waits are not in it: the stats job waited "
@@ -694,7 +716,7 @@ def fig_campaign(data, outdir, name):
     post_job = f" and a post-processing job on {nodes_text(c['post_nodes'])}" if own_jobs else ""
     failed = f" ({nh['failed']:.1f} of them in failed attempts)" if nh["failed"] > 0 else ""
     title(fig, f"MCS tracking, {data['campaign']['tag']}: compute time and node-hours by step",
-          (f"{sub}.\n" if sub else "") + f"{njobs} track jobs and one stats job on {nodes} nodes{cancelled}{post_job}; {nh['total']:.1f} node-hours charged in all{failed}.")
+          (f"{sub}.\n" if sub else "") + f"{njobs} track jobs and one stats job on {nodes} nodes{cancelled}{post_job}; {nh_text(nh['total'], charged)} node-hours charged in all{failed}.")
     return save(fig, outdir, f"perf_tbpf_{name}_campaign")
 
 
@@ -789,6 +811,7 @@ def fig_timeline(data, outdir, name):
     """
     d = data["derived"]
     c = campaign_rows(d)
+    charged = c["totals"]["charged_nh"]
     lay = timeline_layout(c)
     stats, nrow = c["stats"], len(lay["track_rows"])
     figw, figh = 11.5, 2.75 + 0.3 * (nrow + 1)
@@ -831,12 +854,12 @@ def fig_timeline(data, outdir, name):
              f"the stats job waited {d['stats_wait_min']:.0f} min for its {c['nodes']} nodes. {spread}."]
     if stats.get("incomplete"):
         lines.append(f"The stats job was cancelled in the rain maps (hung for {stats['other_min'] / 60:.1f} h, not drawn); the post steps are those of jobs of their own. "
-                     f"{c['compute_min'] / 60:.2f} h of compute, {nh['total']:.1f} node-hours charged.")
+                     f"{c['compute_min'] / 60:.2f} h of compute, {nh_text(nh['total'], charged)} node-hours charged.")
     elif lay["post_span"]:
         lines.append(f"The post steps are those of jobs of their own (a step that the stats job ran too is drawn once, as its last run). {c['compute_min'] / 60:.2f} h of compute, "
-                     f"{nh['total']:.1f} node-hours charged.")
+                     f"{nh_text(nh['total'], charged)} node-hours charged.")
     else:
-        lines.append(f"{c['compute_min'] / 60:.2f} h of compute, {nh['total']:.1f} node-hours charged.")
+        lines.append(f"{c['compute_min'] / 60:.2f} h of compute, {nh_text(nh['total'], charged)} node-hours charged.")
     title(fig, f"MCS tracking, {data['campaign']['tag']}, in compute time: {nrow} track jobs, then one stats job", "\n".join(lines))
     return save(fig, outdir, f"perf_tbpf_{name}_timeline")
 
@@ -861,6 +884,7 @@ def fig_steps(data, outdir, name):
     """
     d = data["derived"]
     c = campaign_rows(d)
+    charged = c["totals"]["charged_nh"]
     cost = {s: v[0] for s, v in c["track"].items()}
     where = {s: f"{len(c['jobs'])} track jobs" for s in c["track"]}
     for step, nh, minutes in c["stats_rows"] + c["post_rows"]:
@@ -869,21 +893,21 @@ def fig_steps(data, outdir, name):
         where[step] = f"{place}, {minutes:.0f} min wall" if minutes >= 1 else f"{place}, {minutes * 60:.0f} s wall"
     total = sum(cost.values())
     order = sorted(cost, key=lambda s: -cost[s])
-    figw, figh = 11.8, 3.2 + 0.22 * len(order)
+    figw, figh = 11.8, 3.2 + 0.30 * len(order)
     fig = plt.figure(figsize=(figw, figh))
     gs = fig.add_gridspec(1, 2, width_ratios=[1.35, 1.0], left=0.115, right=0.985, bottom=0.14, top=1 - 1.35 / figh, wspace=0.42)
     ax, axm = fig.add_subplot(gs[0, 0]), fig.add_subplot(gs[0, 1])
     ypos = np.arange(len(order))[::-1]
     for y, step in zip(ypos, order):
         bar(ax, y, 0, cost[step], 0.62, STEP_COLOR[step])
-        ax.text(cost[step] + 0.012 * max(cost.values()), y, f"{cost[step]:.1f} h   {cost[step] / total * 100:.0f} %", ha="left", va="center", fontsize=9.5, color=INK,
+        ax.text(cost[step] + 0.012 * max(cost.values()), y + 0.17, f"{nh_text(cost[step], charged)} h   {cost[step] / total * 100:.0f} %", ha="left", va="center", fontsize=9.5, color=INK,
                 fontweight="semibold")
-        ax.text(cost[step] + 0.012 * max(cost.values()), y - 0.3, where[step], ha="left", va="center", fontsize=8, color=INK2)
+        ax.text(cost[step] + 0.012 * max(cost.values()), y - 0.22, where[step], ha="left", va="center", fontsize=8, color=INK2)
     ax.set_yticks(ypos)
     ax.set_yticklabels([STEP_LABEL.get(s, s) for s in order])
     ax.set_xlim(0, max(cost.values()) * 1.55)
     ax.set_xlabel("node-hours")
-    ax.set_title(f"cost of each step ({total:.1f} node-hours in all)")
+    ax.set_title(f"cost of each step ({nh_text(total, charged)} node-hours in all)")
     style(ax, grid="x")
     ax.spines["left"].set_visible(False)
     # The spread of the three track-job steps over the months

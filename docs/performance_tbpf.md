@@ -368,6 +368,7 @@ Measured for a year of hourly files of 1200 x 3600 (IMERG 2020: 8,785) on Perlmu
 | setting | recommended | measured (IMERG 2020, unless 2019 is named) |
 |---|---|---|
 | `nprocesses` / workers per node | 128 on a one-node job, 64 per node of a multi-node stats job (the templates) | the largest worker of a track job needs 2.0 GB, the stats job's largest worker 3.2 GB (`sacct` MaxRSS of the worker step), the 7 GB limit was never reached |
+| `--layout` | `split` (the default, measured here; `single` is one job of all steps per year on one node, measured only for the [MCS-IDC tracking](tbradar_mcs_idc.md#performance)) | the 12 track jobs and the 4-node stats job of this page |
 | `--track-time` | `01:00:00` (the default) | 14.9 - 16.4 min: the default leaves a factor of 3.7 |
 | `--stats-nodes` | 4 for a year | the stats steps up to speed: 36.4 min on 4 nodes (2.4 node-hours); 2019 against a projected 118.6 min on one node: 3.1 times faster for 1.3 times the node-hours. trackstats, identifymcs, robustmcs, the dense file and trackpcp gain little from nodes (serial parts), mapfeature, speed and matchpf gain most. The stats job waited 19 min for its 4 nodes (2019: 53 min): one node starts earlier |
 | `--stats-time` | **`02:00:00`** on 4 nodes (the default `06:00:00` is for one node) | the stats job with all its steps (up to speed, the dense file, the rain maps, trackpcp): **60.8 min**; 2 h leaves a factor of 2.0; a shorter request would also be scheduled sooner but leaves little for a slow node or a year with more MCS (trackpcp grows with the rows) |

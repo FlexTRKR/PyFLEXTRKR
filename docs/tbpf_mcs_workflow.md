@@ -21,7 +21,7 @@ robustmcs_definition: mcsmip      # or feng21
 | | `mcsmip` | `feng21` |
 |---|---|---|
 | origin | MCSMIP / SAAG ([robustmcspf_saag.py](../pyflextrkr/robustmcspf_saag.py)) | Feng et al. (2021) ([robustmcspf.py](../pyflextrkr/robustmcspf.py)) |
-| PF major axis | between `mcs_pf_majoraxis_thresh` and `max_pf_majoraxis_thresh` for at least `mcs_pf_durationthresh` hours (gaps up to `mcs_pf_gap`) | the same |
+| PF major axis | between `mcs_pf_majoraxis_thresh` and `max_pf_majoraxis_thresh` for at least `mcs_pf_durationthresh` hours (at most `mcs_pf_gap` time steps from one time to the next; 1: no missing time) | the same |
 | rain | the largest PF maximum rain rate above `heavy_rainrate_thresh` for at least `mcs_pf_durationthresh` hours, and the total rain volume above `mcs_min_rainvol_thresh` for at least `mcs_volrain_duration_thresh` hours | the PF area, the PF mean rain rate and the PF rain rate skewness above values that grow linearly with the duration (`coefs_pf_area`, `coefs_pf_rr`, `coefs_pf_skew`) for at least `mcs_pf_durationthresh` hours, and the heavy rain share of the volume above a value that grows with the duration (`coefs_pf_heavyratio`) |
 | keys | `mcs_min_rainvol_thresh`, `mcs_volrain_duration_thresh`, `heavy_rainrate_thresh` | `coefs_pf_area`, `coefs_pf_rr`, `coefs_pf_skew`, `coefs_pf_heavyratio` |
 | fitted to a data set | no: simple thresholds | yes: the coefficients of [config_imerg_mcs_tbpf_example.yml](../config/config_imerg_mcs_tbpf_example.yml) are fitted to IMERG |
@@ -185,7 +185,8 @@ files: they come from the options.
 | `--raw-dir` | replaces `RAW_DIR`: the folder of the raw model output of the remap step. The generator then checks that output (below) |
 | `--account`, `--qos`, `--mail-user` | Slurm account (required), QOS (default `regular`), the address for the job mails (default: none) |
 | `--seam-offset-minutes N` | minutes by which the time of a cloudid file is later than the time in the name of its input file (default 0; 30 for the IMERG combined files); the end date of a month is then the start date of the next one plus this ([Seams](#seams-and-the-time-of-the-cloudid-files)) |
-| `--chunk-months N` | months per chunk, stitched inside a chunk (default 12: a year is one chunk; 1: plain monthly jobs; several years need 24 or more, 12 cuts at the year boundaries) |
+| `--layout split\|single` | `split` (default): the track jobs of the months and the stats job of the chunk described here; `single`: one job of all steps per chunk, on one node, nothing stitched (`all<first>_<last>`; recommended for the [MCS-IDC tracking](tbradar_mcs_idc.md#many-months-a-campaign)) |
+| `--chunk-months N` | months per chunk, stitched inside a chunk with `--layout split` (default 12: a year is one chunk; 1: plain monthly jobs; several years need 24 or more, 12 cuts at the year boundaries) |
 | `--track-time`, `--stats-time` | wallclock of the track jobs, and of the stats jobs and of the plain job of one month (all steps), `sbatch --time` syntax (defaults `01:00:00` and `06:00:00`, see [Recommended settings](#recommended-settings)) |
 | `--stats-nodes N`, `--workers-per-node`, `--worker-memory` | nodes of a stats job (more than 1 uses the multi-node template and `run_parallel: 2`), Dask workers per node (64) and their memory limit (`7GB`) |
 | `--rainmap`, `--trackpcp` | `on` or `off`: replaces the `run_rainmap` / `run_trackpcp` of the template (default: the template decides) |
@@ -338,7 +339,7 @@ the key `calendar` this 25 h is a data gap (longer than `timegap: 3.1`): tracksi
 chunk of a campaign has a last cloudid file (1 March 00:00, the seam file) that is in no pair.
 
 `calendar: noleap` (the E3SM templates) makes the tests that decide whether two files are consecutive measure the time in the calendar of the data (`ft_utilities.elapsed_seconds`, no 29
-February): the pair test of tracksingle, the gap test of gettracks, the missing-pair check of the step checks and the stitching (a global attribute `calendar` of the track numbers file, written
+February): the pair test of tracksingle, the gap test of gettracks, the periods of the MCS duration tests (`mcs_tb_gap`, `mcs_pf_gap`), the missing-pair check of the step checks and the stitching (a global attribute `calendar` of the track numbers file, written
 only when it is not `standard`, tells the stitching). Nothing else changes: file names and the stored `base_time` keep the Gregorian dates, so the `base_time` of a track that crosses 29 February has a jump of 25 h
 at that step in the files (compute durations from the number of times, not from `base_time` differences). Years without a 29 February give the same files with either value. Data with a real
 29 February (IMERG, GPM, WRF with a standard calendar) use `standard` (or no key).
@@ -537,6 +538,43 @@ tracked twice with the same config: with this step (`conserve`: every 0.1 degree
 
 The means and totals agree within 1 %. The interpolated fields keep the point values of the 3 km grid, so their rain is more intense and their PFs smaller. The rain rates, PF sizes and speeds of two
 data sets can therefore only be compared when both were remapped with the same method; `conserve` is the default.
+
+## Missing Tb pixels
+
+Satellite Tb has gaps of one or a few pixels, and they would cut holes into the cold cloud shields. `idfeature` fills them before it finds the clouds (`fill_missing_median` in
+[idclouds_tbpf.py](../pyflextrkr/idclouds_tbpf.py)):
+
+1. Tb outside `absolutetb_threshs` becomes missing, so unphysical values are replaced too and never enter a median.
+2. Every missing pixel gets the **median of the valid pixels** in a window of `medfiltsize` x `medfiltsize` pixels around it (default 5). Missing pixels in the window are left out, not counted as a number. The outside of the
+   domain is also missing, so the window only gets smaller at the edges.
+3. Pixels with a valid Tb do not change. All medians come from the original field, so a filled pixel is never used to fill another one.
+4. A pixel stays missing only if its window has no valid pixel: a gap closes by 2 pixels from its edge with the default window, and its inside stays missing.
+5. The frame is skipped if the missing fraction that is left is not below `miss_thresh`.
+
+Example, with the center pixel missing (`-` is missing). The median of the 18 valid pixels is 227 K:
+
+```text
+231 229  -  226 225
+230  -  227  -  224
+229 228 [-] 225  -
+230  -  226 224 223
+231 229 227  -  222
+```
+
+**What was wrong before.** The earlier code took the median with `scipy.signal.medfilt2d`, whose result is undefined when a window contains NaN, because NaN does not sort like a number. In the example it gives 229 K. It often
+returned NaN although most of the window was valid, which left the scattered missing pixels in the output.
+
+Test with 24 hours of the MergedIR Tb over the US, spread over 2021 (2.2 % of the pixels are missing). For the error, valid pixels were hidden in the same pattern as the real gaps and compared with their true Tb:
+
+| | median of the valid pixels | `medfilt2d` before |
+|---|---|---|
+| missing pixels that stay missing | 0 % | 23 % |
+| hidden pixels that are not filled | 0 % | 30 % |
+| mean absolute error of the filled pixels | 1.9 K | 2.1 K |
+| mean error | +0.1 K | 0.0 K |
+
+The largest errors are at sharp cloud edges, where no median can know the missing value. The change affects every Tb-based tracking with missing pixels, so a rerun gives slightly different clouds than an older run. Data without
+missing pixels, such as most model output, give the same result as before.
 
 ## Reading the outputs
 
@@ -767,6 +805,7 @@ the year of the pixel table is 0.015 % above the sum of the 12 monthly maps unti
 | `speed_max_nan_pair_fraction` | `0.05` (a config without the key or with `null`: 0.05) | the largest share of the measured feature pairs (a track in two pixel files) that may have no measurable movement before `speed` stops with an error. A pair has none when the track occupies a single row or column of the grid in both files (empty bounding box) or when the largest values of the correlation map are tied (no pixel above its 99.5 % quantile, e.g. a field that is constant over blocks of pixels, as in the E3SM output regridded from 25 / 100 km): no correlation peak, its movement is NaN, it is logged, and the counts are the attributes `speed_pairs_measured` and `speed_pairs_without_movement` of the final statistics (and of the dense file). `0`: stop if any pair has none; `1`: never stop; a value outside 0 - 1 stops the step at its start. Before this key such a pair stopped the step with an `IndexError` (np.quantile of the empty correlation map). The tied maximum was a silent case before 2026-11-17: the pair got a huge lag (cast of NaN to int) that `max_speed_thresh` removed and the filter interpolated, with a direction of exactly 45 degrees (0.05 % of the measured pairs in the E3SM ne30 year at 2 mm/h, none at 10 mm/h) |
 | `run_remap`, `remap` | `False`, a block | remap the raw model output first ([The remap step](#the-remap-step)) |
 | `run_preprocess`, `run_remap_healpix`, `run_regrid_mask` | `False` | the optional steps of the WRF and HEALPix workflows (no output check: they run when their flag is on and are never skipped) |
+| `medfiltsize`, `absolutetb_threshs` | `5`, `[160, 330]` | window [pixels] of the median that fills missing Tb, and the valid range of Tb [K] ([Missing Tb pixels](#missing-tb-pixels)) |
 | `miss_thresh` | `0.4` | frames with a missing fraction above it are skipped (no cloudid file) |
 | `calendar` | `noleap` (E3SM template), `standard` (IMERG template); no key or `null` = `standard` | the calendar of the data ([Leap years](#leap-years-and-the-calendar-of-the-data)): `noleap` for a model without a 29 February; any other value stops the run at the start |
 
@@ -787,12 +826,12 @@ to skip it):
 | step | check |
 |---|---|
 | remap | the files listed in `remap_report.json` exist, and the report is of this period and these settings |
-| idfeature | at least one cloudid file; for the skip decision: cloudid files plus the frames skipped by `miss_thresh` equal the input files |
+| idfeature | cloudid files plus the frames skipped by `miss_thresh` or `idclouds_hourly` are at least 95 % of the input files (a warning below 99.5 %); for the skip decision: all of them |
 | tracksingle | a track file for every pair of consecutive existing cloudid files closer than `timegap` |
 | gettracks | `tracknumbers` exists, its last file is the last cloudid file, more than one track number |
 | trackstats | the sparse file has at least one track |
 | identifymcs | `mcs_status`, `ccs_area`, `track_duration` exist, at least one MCS track |
-| matchpf | `pf_area`, `total_rain`, `pf_npf` exist **and some entries were matched to a cloudid file** (the fraction is in the message: a file that is complete in its variables and empty in its values must not pass on the exit code) |
+| matchpf | `pf_area`, `total_rain`, `pf_npf` exist **and at least 95 % of the entries were matched to a cloudid file** (the fraction is in the message: a file that is complete in its variables and empty in its values must not pass on the exit code) |
 | robustmcs | `pf_mcsstatus`, `pf_lifetime`, `track_duration` exist, at least one robust MCS track |
 | mapfeature | one pixel file per cloudid file |
 | speed | `movement_speed` has at least one finite value |

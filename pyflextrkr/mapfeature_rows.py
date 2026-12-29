@@ -66,7 +66,8 @@ def mapfeature_driver_rows(
     # Read track stats (only the columns mapfeature needs, not the full entries/tracks tables)
     folder = f"{stats_path}{trackstats_filebase}{startdate}_{enddate}.rows"
     mapfeature_class_varname = config.get("mapfeature_class_varname", None)
-    mapfeature_track_class_varname = config.get("mapfeature_track_class_varname", None)
+    # (with track_idc the type of the track, MCS or IDC, is mapped without asking for it)
+    mapfeature_track_class_varname = config.get("mapfeature_track_class_varname", "track_type" if config.get("track_idc", False) else None)
     mapfeature_mcs_number_varname = config.get("mapfeature_mcs_number_varname", None)
     if os.path.isdir(folder):
         # Peek at meta.json via RowStats.open with only the requested track variables

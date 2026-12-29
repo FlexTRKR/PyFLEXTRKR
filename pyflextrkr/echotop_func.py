@@ -9,7 +9,8 @@ def calc_cloud_boundary(height, idxcld, gap, min_thick):
     idxcld: np.array(int)
         Index of height containing cloud.
     gap: int
-        If a gap larger than this exists, clouds are separated into different layers
+        Largest difference between the numbers of two cloudy levels in a row within one layer: N bridges at most N-1 levels without
+        cloud (1: none). A larger difference separates the clouds into different layers.
     min_thick: float
         Minimum thickness of a cloud layer.
 
@@ -66,7 +67,7 @@ def echotop_height(dbz3d, height, z_dimname, shape_2d, dbz_thresh, gap, min_thic
     dbz_thresh: float
         Reflectivity threshold to calculate echo-top height.
     gap: int
-        If a gap larger than this exists, echoes are separated into different layers
+        Largest difference between the numbers of two echo levels in a row within one layer (N bridges at most N-1 levels without echo)
     min_thick: float
         Minimum thickness of an echo layer.
 
@@ -143,8 +144,8 @@ def echotop_height_fast(dbz3d, height, z_dimname, shape_2d, dbz_thresh, gap, min
     dbz_thresh: float
         Reflectivity threshold (dBZ).
     gap: int
-        Maximum gap (in vertical levels) allowed within one echo layer.
-        A gap of N means N or fewer consecutive non-cloud levels are bridged.
+        Largest difference between the numbers of two echo levels in a row within one layer.
+        A gap of N means N-1 or fewer consecutive non-cloud levels are bridged (1: none).
         Equivalent to np.diff(idxcld) > gap used in calc_cloud_boundary.
     min_thick: float
         Unused (kept for API compatibility with echotop_height).
@@ -231,7 +232,7 @@ def echotop_height_wrf(dbz3d, height, z_dimname, shape_2d, dbz_thresh, gap, min_
     dbz_thresh: float
         Reflectivity threshold to calculate echo-top height.
     gap: int
-        If a gap larger than this exists, echoes are separated into different layers
+        Largest difference between the numbers of two echo levels in a row within one layer (N bridges at most N-1 levels without echo)
     min_thick: float
         Minimum thickness of an echo layer.
 

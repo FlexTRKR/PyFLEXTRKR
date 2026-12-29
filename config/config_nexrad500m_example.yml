@@ -110,7 +110,7 @@ weakEchoThres: 15
 bkgrndRadius: 11
 # Minimum area threshold to be a convective core [km^2]
 min_corearea: 4
-# Number of vertical level gaps allowed in calculating echo-top height
+# Echo-top height: N bridges at most N-1 vertical levels without echo (1: none)
 echotop_gap: 4
 # Minimum height above surface elevation to filter the data
 sfc_dz_min: 1000

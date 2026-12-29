@@ -81,14 +81,14 @@ def calc_stats_singlefile(
         latitude_max = np.nanmax(latitude)
         # file_cloudnumber = ds["cloudnumber"].squeeze().values
         file_corecold_cloudnumber = ds[feature_varname].squeeze().values
-        file_basetime = ds["base_time"].squeeze()
+        file_basetime = ds["base_time"].squeeze().load()
 
         # Read feature specific variables
         if feature_type == "radar_cells":
             ref_varname = config["ref_varname"]
             # Convert x,y units to [km]
-            x_coords = ds["x"] / 1000.
-            y_coords = ds["y"] / 1000.
+            x_coords = ds["x"].load() / 1000.
+            y_coords = ds["y"].load() / 1000.
             # Get domain coordinate size information
             x_coords_min = np.nanmin(x_coords)
             x_coords_max = np.nanmax(x_coords)
@@ -98,6 +98,8 @@ def calc_stats_singlefile(
             file_dbz = ds[ref_varname].squeeze().values
             file_conv_core = ds["conv_core"].squeeze().values
             file_conv_mask = ds["conv_mask"].squeeze().values
+            # Dilated cell number (used below), read before the file is closed
+            dilated_cloudnumber_mask = file_corecold_cloudnumber
             # Replace default cloudnumber with convective mask
             # Cell tracking uses expanded cloud area for tracking purpose only,
             # but the true cell mask is conv_mask
@@ -147,7 +149,8 @@ def calc_stats_singlefile(
             file_echotop40 = ds["echotop40"].squeeze().values / 1000.
             file_echotop50 = ds["echotop50"].squeeze().values / 1000.
 
-        # ds.close()
+        # Everything is read: close the file now. Closing it later, by Python's garbage collection, can leave a netCDF lock of xarray locked
+        ds.close()
 
         # Find unique track numbers
         uniquetracknumbers = np.unique(tracknumbers)
@@ -247,7 +250,6 @@ def calc_stats_singlefile(
             ast_corearea, cumcounts_corearea = pre_sort_cloudnumber(core_cloudnumber_mask)
 
             # Pre-sort dilated cell number to get location indices
-            dilated_cloudnumber_mask = ds[feature_varname].squeeze().values
             dilatednumber1d_uniq, dilatednumber1d_counts, \
             ast_dilatedcellarea, cumcounts_dilatedcellarea = pre_sort_cloudnumber(dilated_cloudnumber_mask)
 

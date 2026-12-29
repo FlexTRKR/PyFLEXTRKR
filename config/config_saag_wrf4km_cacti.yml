@@ -137,7 +137,7 @@ min_corearea: 16
 # Minimum area threshold to be a convective cell [km^2]
 remove_smallcells: True
 min_cellarea: 96
-# Number of vertical level gaps allowed in calculating echo-top height
+# Echo-top height: N bridges at most N-1 vertical levels without echo (1: none)
 echotop_gap: 4
 # Minimum height above surface elevation to filter the data
 sfc_dz_min: 500

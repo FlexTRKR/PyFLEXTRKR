@@ -10,6 +10,12 @@ Which MCS definition (the key robustmcs_definition, required when run_robustmcs 
     feng21   Feng et al. (2021): the PF area, rain rate, skewness and heavy rain ratio above values fitted to the duration (coefs_pf_area,
              coefs_pf_rr, coefs_pf_skew, coefs_pf_heavyratio) (pyflextrkr/robustmcspf.py).
                                                                                       Replaces run_mcs_tbpf.py, run_mcs_tbpf_wrf.py, run_mcs_tbpf_gpm.py.
+    radar    Feng et al. (2019), feature_type tb_pf_radar3d (Tb + 3-D radar reflectivity, SL3D): a PF with a major axis of at least
+             mcs_pf_majoraxis_thresh and convective 45-dBZ echo for at least mcs_pf_durationthresh hours (pyflextrkr/robustmcs_radar.py).
+                                                                                      Replaces run_mcs_tbpfradar3d.py, run_mcs_tbpfradar3d_wrf.py.
+
+Isolated deep convection (IDC) is tracked together with the MCS with track_idc: True (definition radar, stats_format: rows): see
+docs/tbradar_mcs_idc.md.
 
 What replaces the other differences of the old scripts: the WRF preprocessing (run_preprocess) and the regridding of the mask to the native
 grid (run_regrid_mask) are optional steps; the remapping to HEALPix (run_remap_healpix) is an optional step; the year that run_mcs_tbpf_gpm.py
@@ -18,7 +24,8 @@ added to the paths is clouddata_subdir_format (e.g. '%Y') and a root_path per ye
 Steps, each with its run_<step> flag: [preprocess] [remap] (the model output remapped to the grid of the tracking with ncremap,
 pyflextrkr/remap_driver.py) idfeature, tracksingle, gettracks, trackstats, identifymcs, matchpf, robustmcs, mapfeature,
 speed, and the optional [dense_netcdf] (the dense netCDF file of the final statistics, from the row tables of stats_format: rows; on by default in
-the run that does the speed step, pyflextrkr/dense_netcdf_driver.py), [rainmap] (monthly maps of the total and the MCS precipitation), [trackpcp]
+the run that does the speed step, pyflextrkr/dense_netcdf_driver.py), [rainmap] (monthly maps of the total and the MCS precipitation), [monthly_stats] (monthly maps
+of the precipitation and the track statistics of the MCS and the IDC, pyflextrkr/monthly_stats_driver.py), [trackpcp]
 (precipitation accumulated at every pixel of every MCS), [remap_healpix], [regrid_mask]. Every step runs through run_step (pyflextrkr/step_outputs.py): its wall time is logged (with
 step_profile_dir also the step ledger), its outputs are verified afterwards (verify_step_outputs, default True: the run stops with exit code 1
 if they are not complete), and with skip_completed_steps a step whose outputs are complete is not run again (the later steps then run in any
@@ -52,6 +59,7 @@ from pyflextrkr.matchtbpf_driver import match_tbpf_tracks
 from pyflextrkr.movement_speed import movement_speed
 from pyflextrkr.robustmcspf import define_robust_mcs_pf as robustmcs_feng21
 from pyflextrkr.robustmcspf_saag import define_robust_mcs_pf as robustmcs_mcsmip
+from pyflextrkr.robustmcs_radar import define_robust_mcs_radar as robustmcs_radar
 from pyflextrkr.step_outputs import rows_mode, run_step, stats_output
 from pyflextrkr.tracksingle_driver import tracksingle_driver
 from pyflextrkr.trackstats_driver import trackstats_driver
@@ -65,7 +73,10 @@ DEFINITION_HELP = (
     "mcs_volrain_duration_thresh\n"
     "  feng21   Feng et al. (2021): PF area, rain rate, skewness and heavy rain ratio fitted to the duration "
     "(replaces run_mcs_tbpf.py, run_mcs_tbpf_wrf.py and run_mcs_tbpf_gpm.py); keys: mcs_pf_majoraxis_thresh, max_pf_majoraxis_thresh, "
-    "mcs_pf_durationthresh, mcs_pf_majoraxis_for_lifetime, mcs_pf_gap, coefs_pf_area, coefs_pf_rr, coefs_pf_skew, coefs_pf_heavyratio")
+    "mcs_pf_durationthresh, mcs_pf_majoraxis_for_lifetime, mcs_pf_gap, coefs_pf_area, coefs_pf_rr, coefs_pf_skew, coefs_pf_heavyratio\n"
+    "  radar    Feng et al. (2019): PF major axis with convective 45-dBZ echo and duration, for feature_type tb_pf_radar3d "
+    "(replaces run_mcs_tbpfradar3d.py and run_mcs_tbpfradar3d_wrf.py); keys: mcs_pf_majoraxis_thresh, mcs_pf_durationthresh, "
+    "mcs_pf_majoraxis_for_lifetime, mcs_pf_gap")
 
 
 def fail_on_silent_exit(step, func):
@@ -148,6 +159,12 @@ def check_config(config):
             sys.exit(f"{err}\n{DEFINITION_HELP}")
     elif definition is not None and definition not in DEFINITIONS:
         sys.exit(f"robustmcs_definition must be one of {DEFINITIONS}, not {definition!r}\n{DEFINITION_HELP}")
+    # IDC: the steps that know them are the row-based ones
+    if config.get("track_idc", False) and stats_format != "rows":
+        sys.exit("track_idc: True needs stats_format: rows")
+    # The monthly maps read the row tables: stop now, not after all the tracking steps
+    if config.get("run_monthly_stats", False) and stats_format != "rows":
+        sys.exit("run_monthly_stats: True needs stats_format: rows")
     if definition in DEFINITIONS:
         logger.info(f"Robust MCS definition: {definition}; statistics format: {stats_format}")
 
@@ -196,7 +213,7 @@ def build_steps(config):
         from pyflextrkr.movement_speed_rows import movement_speed_rows as speed_step
     else:
         identifymcs_step, matchpf_step = identifymcs_tb, match_tbpf_tracks
-        robustmcs_step = robustmcs_mcsmip if definition == "mcsmip" else robustmcs_feng21
+        robustmcs_step = {"mcsmip": robustmcs_mcsmip, "radar": robustmcs_radar}.get(definition, robustmcs_feng21)
         mapfeature_step, speed_step = mapfeature_driver, movement_speed
     steps = [
         ("idfeature", idfeature_driver, {}),
@@ -218,6 +235,9 @@ def build_steps(config):
     if config.get("run_rainmap", False):
         from pyflextrkr.rainmap_driver import rainmap_driver
         steps.append(("rainmap", rainmap_driver, {}))
+    if config.get("run_monthly_stats", False):
+        from pyflextrkr.monthly_stats_driver import monthly_stats_driver
+        steps.append(("monthly_stats", monthly_stats_driver, {}))
     if config.get("run_trackpcp", False):
         from pyflextrkr.trackpcp_driver import trackpcp_driver
         steps.append(("trackpcp", trackpcp_driver, {}))

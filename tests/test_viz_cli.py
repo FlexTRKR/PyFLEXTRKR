@@ -216,7 +216,7 @@ def test_cell_options_of_plotmap_and_their_names():
 #-----------------------------------------------------------------------
 ENTRY_SCRIPTS = ['plot_mcs_tracks.py', 'plot_cell_tracks.py', 'plot_generic_tracks.py', 'plot_cartesian_tracks.py',
                  'examples/make_mcs_animation.py', 'examples/make_mcs_animation_wrf_tbze.py', 'examples/make_mcs_animation_imerg_1panel.py',
-                 'examples/make_mcs_animation_himawari_tb.py', 'examples/make_cell_animation_nexrad.py', 'pngs_to_animation.py']
+                 'examples/make_mcs_animation_himawari_tb.py', 'examples/make_cell_animation_nexrad.py', 'examples/plot_mcs-idc_tracks.py', 'pngs_to_animation.py']
 
 
 def python_files_of_the_visualization_entry_points():

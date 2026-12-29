@@ -170,7 +170,6 @@ def idcoldpool(
         cloudid_outfile: string
             Cloudid file name.
     """
-    np.set_printoptions(threshold=np.inf)
     logger = logging.getLogger(__name__)
 
     databasename = config.get("databasename")

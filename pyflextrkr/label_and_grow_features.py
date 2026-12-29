@@ -320,8 +320,9 @@ def label_and_grow_features(
     ######################################################################
     # If no core is found, use secondary threshold to identify features
     else:
-        # Label connected secondary-threshold regions
-        feature_number2d, nFeature = label(secondary_flag_orig)
+        # Label connected regions within the secondary threshold. The pixels beyond the core threshold belong to them too: without any
+        # smoothed core they would be a hole in the feature. (The flags of the extended domain if a boundary is periodic, as ny and nx)
+        feature_number2d, nFeature = label((secondary_flag > 0) | (core_flag > 0))
 
         ##########################################################
         # Loop through features and only keep those exceeding area threshold

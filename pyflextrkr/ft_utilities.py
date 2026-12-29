@@ -1,5 +1,5 @@
 import numpy as np
-import os, fnmatch, sys, glob, socket, uuid
+import os, fnmatch, sys, glob, socket, uuid, warnings
 import datetime, calendar, time, cftime
 from pytz import utc
 import yaml
@@ -660,6 +660,40 @@ def elapsed_seconds(t_new, t_ref, calendar="standard"):
             day_end = day_start + 86400.0
             seconds = seconds - (np.clip(new, day_start, day_end) - np.clip(ref, day_start, day_end))
     return seconds
+
+
+def time_steps(basetime, time_resolution, calendar="standard"):
+    """
+    The time step number of every sample of a track, so that hours without data count as a gap.
+
+    The index of a sample is not a time: a file that is missing leaves no sample, and the samples before and after it are neighbors in
+    the index. Here every step is the time since the sample before it, rounded to whole time steps (at least 1, so that files a few
+    minutes off the regular times are still consecutive).
+
+    Args:
+        basetime: array-like [nsamples]
+            Epoch time [s] of the samples, ascending.
+        time_resolution: float
+            Hours per time step (datatimeresolution).
+        calendar: string (default: 'standard')
+            'standard' or 'noleap' (from get_calendar): with 'noleap' 28 February 23:00 -> 1 March 00:00 is one hourly step.
+
+    Returns:
+        steps: int array [nsamples]
+            0 for the first sample. 0, 1, 2, ... if no data are missing, and also (with a warning) if a time is not known: not finite,
+            a fill value (0 or -9999), or earlier than the one before it. Other negative times are valid: they are before 1970.
+    """
+    basetime = np.asarray(basetime, dtype=float)
+    if len(basetime) < 2:
+        return np.arange(len(basetime))
+    # Without all the times the gaps are not known: the index is the step
+    known = np.isfinite(basetime) & (basetime != 0) & (basetime != -9999)
+    if not known.all() or np.any(np.diff(basetime) < 0):
+        warnings.warn("time_steps: a track has a base time that is missing or out of order, its data gaps are not taken into account",
+                      RuntimeWarning, stacklevel=2)
+        return np.arange(len(basetime))
+    step = np.rint(elapsed_seconds(basetime[1:], basetime[:-1], calendar) / 3600.0 / time_resolution).astype(np.int64)
+    return np.concatenate([[0], np.cumsum(np.maximum(step, 1))])
 
 
 def convert_to_cftime(datetime, calendar):

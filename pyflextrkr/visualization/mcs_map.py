@@ -13,6 +13,9 @@ entries of plot_info: variable, levels, colormap, labels, titles), so one plot f
     var2_colors        colormap and norm of the second field with the colors outside its levels (oob_color_l, oob_color_h)
     work_for_time_loop reads one pixel-level file, makes the dictionaries and calls the plot function
 
+In an MCS-IDC run (config track_idc: True; track_dict has 'idc') the pixel-level mask holds MCS and isolated deep convection (IDC), told
+apart by track_type. The MCS are drawn as in every other run, with mcs_number (1, 2, 3, ...) as their number, and the IDC as thin lines.
+
 Called by: runner.run_frames (from mcs_cli.main), serial or on Dask workers.
 Calls: mapcore (projection, domain), masks (perimeters), pixelio (subset, figure name), trackdraw (halo).
 Importing this module does not select a matplotlib backend; mcs_cli.main and the Dask workers select 'agg'.
@@ -33,7 +36,7 @@ from pyflextrkr.visualization.mapcore import (
 )
 from pyflextrkr.visualization.masks import make_dilation_structure, make_perimeter_structure, label_perimeter
 from pyflextrkr.visualization.pixelio import get_data_extent, find_subset_window, make_figure_name
-from pyflextrkr.visualization.trackdraw import halo_effects, track_number_levels
+from pyflextrkr.visualization.trackdraw import halo_effects, track_number_levels, draw_idc
 
 # Grid layout of the 2-panel figure (figure_layout below gives the numbers to the figure and to the figure size of mcs_cli).
 # 'left_right': left + right panel, colorbars below; 'top_bottom': top + bottom panel, colorbars to the right
@@ -166,6 +169,43 @@ def var2_colors(cmap, levels, oob_color_l=None, oob_color_h=None):
     return cmap, mpl.colors.BoundaryNorm(levels, ncolors=cmap.N, clip=clip)
 
 #-----------------------------------------------------------------------
+def opaque_cmap(cmap, alpha, background='white'):
+    """
+    Opaque colormap that looks like `cmap` drawn with transparency on an empty background.
+
+    A pcolormesh with alpha < 1 has curved lines and dots of a darker color on a map whose projection is not that of the data: the cells are small
+    tilted quadrilaterals, and a pixel of the figure on the edge of two cells is painted twice. With opaque colors the second paint is not visible.
+
+    Args:
+        cmap: matplotlib colormap
+        alpha: transparency to imitate, 0-1 (None: 1)
+        background: color of the background (default 'white')
+
+    Returns:
+        cmap: ListedColormap with the same number of colors
+    """
+    alpha = 1 if alpha is None else alpha
+    colors = cmap(np.arange(cmap.N))[:, :3]
+    return mpl.colors.ListedColormap(alpha * colors + (1 - alpha) * np.array(mpl.colors.to_rgb(background)))
+
+
+def draw_legend(ax, handles, loc, on_top=False):
+    """
+    Draw the legend of a map.
+
+    Args:
+        ax: map axes
+        handles: list of legend handles
+        loc: location (matplotlib loc string)
+        on_top: True: above the coastlines and borders, nearly opaque with a black frame (default False: the matplotlib legend, the
+            coastlines cross it)
+    """
+    if on_top:
+        ax.legend(handles=handles, loc=loc, framealpha=0.9, facecolor='w', edgecolor='k').set_zorder(10)
+    else:
+        ax.legend(handles=handles, loc=loc)
+
+#-----------------------------------------------------------------------
 def plot_map_2panels(pixel_dict, plot_info, map_info, track_dict):
     """
     Plot 2 panels with Tb (a), the second field and the MCS tracks (b) snapshot.
@@ -179,6 +219,7 @@ def plot_map_2panels(pixel_dict, plot_info, map_info, track_dict):
                 var2: second field array (precipitation or radar reflectivity)
                 tracknumber: track number mask array
                 tracknumber_perim: track perimeter array
+                idc_perim: outline of the IDC of an MCS-IDC run (optional, None: no IDC is drawn)
                 pixel_bt: pixel base time
         plot_info: dictionary
             Dictionary containing plotting setup variables:
@@ -212,11 +253,14 @@ def plot_map_2panels(pixel_dict, plot_info, map_info, track_dict):
                 cbar_spacing: 1-panel map: gap between the 2 colorbars as a fraction of the map width (default CBAR_SPACING, widened if the text needs room)
                 margins_in: (top, bottom) margins in inches of a short figure (mapcore.figure_margins; default: the fractions of the layout)
                 track_halo_color, track_halo_width, track_halo_alpha: halo around paths, symbols and numbers
+                track_halo_text_only: the halo is around the numbers only (default False)
+                show_idc, idc_perim_width, idc_perim_color, idc_perim_alpha, idc_track_color, idc_track_linewidth, idc_track_linestyle:
+                    the IDC of an MCS-IDC run (trackdraw.draw_idc)
                 perim_color, perim_alpha: draw the MCS outline on (a) in this color instead of 'cool_r'
-                tn_alpha: transparency of the track-number shading in (b)
+                tn_alpha: lightness of the track-number shading in (b), as a transparency on white (opaque_cmap)
                 var2_mask_le: mask the second field where it is <= the lowest level (default: < lowest level)
                 show_pfdiam: draw the PF diameter circles (default True; only where the track has a PF)
-                show_legend, legend_loc: the legends
+                show_legend, legend_loc: the legends; legend_on_top: above the coastlines (default False, draw_legend)
         map_info: dictionary
             Dictionary containing map boundary info:
                 map_extent: [lonmin, lonmax, latmin, latmax]
@@ -248,6 +292,7 @@ def plot_map_2panels(pixel_dict, plot_info, map_info, track_dict):
                 track_pf_diam: track PF diameter array
                 dt_thres: time threshold for track plotting
                 time_res: time resolution in hours
+                mcs_number, idc: only for an MCS-IDC run (trackstats.get_mcs_track_stats)
 
     Returns:
         fig: object
@@ -321,6 +366,8 @@ def plot_map_2panels(pixel_dict, plot_info, map_info, track_dict):
         plot_info.get('track_halo_color'), plot_info.get('track_halo_width', 2.0),
         plot_info.get('track_halo_alpha', 1.0), trackpath_linewidth,
     )
+    if plot_info.get('track_halo_text_only', False):
+        halo_path = halo_marker = None
     # Map domain, lat/lon ticks, background map features
     map_extent = map_info['map_extent']
     lonv = map_info.get('lonv', None)
@@ -480,14 +527,19 @@ def plot_map_2panels(pixel_dict, plot_info, map_info, track_dict):
     # If only 1 track, add a number to make at least 2 color levels
     if len(levels['tn_levels']) == 1:
         levels['tn_levels'] = np.append(levels['tn_levels'], levels['tn_levels']+1)
+    # (an MCS-IDC run has one level for each MCS, which can be more than the colors of the colormap)
+    if len(levels['tn_levels']) > cmap.N:
+        cmap = cmap.resampled(len(levels['tn_levels']))
     norm = mpl.colors.BoundaryNorm(levels['tn_levels'], ncolors=cmap.N, clip=True)
+    # The light colors of tn_alpha as opaque colors: real transparency gives curved lines in the shading
+    cmap = opaque_cmap(cmap, tn_alpha)
     tracknumber_masked = np.ma.masked_invalid(tracknumber)
     if tn_norm == 'boundary':
         # one color per level (tn_norm='boundary')
-        cm1 = ax2.pcolormesh(lon, lat, tracknumber_masked, norm=norm, cmap=cmap, transform=data_proj, zorder=2, alpha=tn_alpha)
+        ax2.pcolormesh(lon, lat, tracknumber_masked, norm=norm, cmap=cmap, transform=data_proj, zorder=2)
     else:
-        cm1 = ax2.pcolormesh(lon, lat, tracknumber_masked, vmin=min(levels['tn_levels']), vmax=max(levels['tn_levels']),
-                             cmap=cmap, transform=data_proj, zorder=2, alpha=tn_alpha)
+        ax2.pcolormesh(lon, lat, tracknumber_masked, vmin=min(levels['tn_levels']), vmax=max(levels['tn_levels']),
+                       cmap=cmap, transform=data_proj, zorder=2)
 
     # Second field (precipitation, reflectivity)
     cmap, norm = var2_colors(plt.get_cmap(cmaps['var2_cmap']), levels['var2_levels'],
@@ -527,11 +579,17 @@ def plot_map_2panels(pixel_dict, plot_info, map_info, track_dict):
         ax2.yaxis.set_major_formatter(lat_formatter)
 
     #################################################################
+    # Isolated deep convection of an MCS-IDC run: thin lines under the MCS
+    idc_handles = []
+    if pixel_dict.get('idc_perim') is not None:
+        for ax in (ax1, ax2):
+            idc_handles = [draw_idc(ax, lon, lat, pixel_dict['idc_perim'], track_dict['idc'], pixel_bt, dt_thres, plot_info, data_proj)]
+
     # Plot track centroids and paths
     for itrack in range(0, ntracks):
         # Get duration of the track
         ilifetime = lifetime.data[itrack]
-        itracknum = lifetime.tracks.data[itrack]+1
+        itracknum = track_dict['mcs_number'][itrack] if 'mcs_number' in track_dict else lifetime.tracks.data[itrack]+1
         idur = (ilifetime / time_res).astype(int)
         idiam = track_pf_diam.data[itrack,:idur]
         # Get basetime of the track and the track end time
@@ -615,8 +673,8 @@ def plot_map_2panels(pixel_dict, plot_info, map_info, track_dict):
         legend_elements2.append(mpl.lines.Line2D([0], [0], marker='o', lw=0, markerfacecolor='None',
                                                  markeredgecolor=pfdiam_color, markersize=12, label=f'PF Diam (x{pfdiam_scale:.1f})'))
     if show_legend:
-        ax1.legend(handles=legend_elements1, loc=legend_loc)
-        ax2.legend(handles=legend_elements2, loc=legend_loc)
+        draw_legend(ax1, legend_elements1 + idc_handles, legend_loc, plot_info.get('legend_on_top', False))
+        draw_legend(ax2, legend_elements2 + idc_handles, legend_loc, plot_info.get('legend_on_top', False))
 
     # Thread-safe figure output
     canvas = FigureCanvas(fig)
@@ -712,6 +770,8 @@ def plot_map_1panel(pixel_dict, plot_info, map_info, track_dict):
         plot_info.get('track_halo_color'), plot_info.get('track_halo_width', 2.0),
         plot_info.get('track_halo_alpha', 1.0), trackpath_linewidth,
     )
+    if plot_info.get('track_halo_text_only', False):
+        halo_path = halo_marker = None
     # Map domain, lat/lon ticks, background map features
     map_extent = map_info['map_extent']
     lonv = map_info.get('lonv', None)
@@ -810,7 +870,12 @@ def plot_map_1panel(pixel_dict, plot_info, map_info, track_dict):
     # Overplot cloudtracknumber boundary
     cmap = plt.get_cmap(cmaps['tn_cmap'])
     Tn = np.ma.masked_where(tn_perim == 0, tn_perim)
-    if perim_color is None:
+    if perim_color is None and plot_info.get('tn_norm') == 'boundary':
+        # one color per level (an MCS-IDC run: one level for each MCS)
+        cmap = cmap.resampled(max(cmap.N, len(levels['tn_levels'])))
+        tn1 = ax1.pcolormesh(lon, lat, Tn, norm=mpl.colors.BoundaryNorm(levels['tn_levels'], ncolors=cmap.N, clip=True),
+                             cmap=cmap, transform=data_proj, zorder=perim_zorder, alpha=1)
+    elif perim_color is None:
         tn1 = ax1.pcolormesh(lon, lat, Tn, vmin=min(levels['tn_levels']), vmax=max(levels['tn_levels']),
                              cmap=cmap, transform=data_proj, zorder=perim_zorder, alpha=1)
     else:
@@ -864,11 +929,17 @@ def plot_map_1panel(pixel_dict, plot_info, map_info, track_dict):
         ax1.yaxis.set_major_formatter(lat_formatter)
 
     #################################################################
+    # Isolated deep convection of an MCS-IDC run: thin lines under the MCS
+    idc_handles = []
+    if pixel_dict.get('idc_perim') is not None:
+        # (outlines above the second field, which can have zorder 3 too and is drawn before, and below the MCS outlines)
+        idc_handles = [draw_idc(ax1, lon, lat, pixel_dict['idc_perim'], track_dict['idc'], pixel_bt, dt_thres, plot_info, data_proj, perim_zorder=3)]
+
     # Plot track centroids and paths
     for itrack in range(0, ntracks):
         # Get duration of the track
         ilifetime = lifetime.data[itrack]
-        itracknum = lifetime.tracks.data[itrack]+1
+        itracknum = track_dict['mcs_number'][itrack] if 'mcs_number' in track_dict else lifetime.tracks.data[itrack]+1
         idur = (ilifetime / time_res).astype(int)
         idiam = track_pf_diam.data[itrack,:idur]
         # Get basetime of the track and the track end time
@@ -922,7 +993,7 @@ def plot_map_1panel(pixel_dict, plot_info, map_info, track_dict):
                          markeredgecolor=mcsperim_color, markersize=12, label='MCS Mask'),
     ]
     if show_legend:
-        ax1.legend(handles=legend_elements1, loc=legend_loc)
+        draw_legend(ax1, legend_elements1 + idc_handles, legend_loc, plot_info.get('legend_on_top', False))
 
     # Thread-safe figure output
     canvas = FigureCanvas(fig)
@@ -1021,6 +1092,14 @@ def work_for_time_loop(datafile, track_dict, map_info, plot_info, config, ifile)
         lon_sub = ds['longitude']
         lat_sub = ds['latitude']
 
+    # MCS-IDC run: the mask holds both classes (track_type 1: MCS, 2: IDC), split it
+    idc_perim = None
+    if 'idc' in track_dict:
+        track_type = (ds['track_type'].isel(window) if window is not None else ds['track_type']).squeeze()
+        if plot_info.get('show_idc', True):
+            idc_perim = label_perimeter(tracknumber_sub.where(track_type == 2).data, make_perimeter_structure(plot_info['idc_perim_width']))
+        tracknumber_sub = tracknumber_sub.where(track_type == 1)
+
     # Longitudes of a 0-360 grid in -180~+180 for the map projections other than PlateCarree
     if projection_key(map_info.get('projection', 'PlateCarree')) != 'platecarree' and float(lon_sub.max()) > 180:
         lon_sub = norm_lon(lon_sub)
@@ -1044,6 +1123,7 @@ def work_for_time_loop(datafile, track_dict, map_info, plot_info, config, ifile)
         'var2': var2_sub,
         'tracknumber': tracknumber_sub,
         'tracknumber_perim': tn_perim,
+        'idc_perim': idc_perim,
         'pixel_bt': pixel_bt,
     }
     plot_info['timestr'] = timestr

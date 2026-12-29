@@ -4,7 +4,8 @@ end time, with the arrays that the plot needs (times, positions, lifetime). The 
 (xarray), so the dictionary is cheap to send to Dask workers.
 
 One function per kind of track statistics file:
-    get_mcs_track_stats      MCS final statistics (cloud-system center, precipitation feature (PF) center and diameter)
+    get_mcs_track_stats      MCS final statistics (cloud-system center, precipitation feature (PF) center and diameter), and the
+                             isolated deep convection (IDC) of an MCS-IDC run (track_idc=True)
     get_cell_track_stats     convective cell tracks (radar_cells tracking)
     get_generic_track_stats  generic feature tracks (meanlon / meanlat)
     get_cartesian_track_stats  tracks of a domain in x/y (meters or km, optionally scaled)
@@ -50,7 +51,35 @@ def _select_tracks(dss, start_datetime, end_datetime):
     return idx, ntracks, time_res
 
 #-----------------------------------------------------------------------
-def get_mcs_track_stats(trackstats_file, start_datetime, end_datetime, dt_thres, use_smooth=True):
+def _select_mcs_idc_tracks(dss, start_datetime, end_datetime):
+    """
+    Index of the MCS and the IDC (isolated deep convection) tracks of an MCS-IDC run (config track_idc: True) that are alive at some
+    time of the period. No lookback period is needed: a track that began long before the first frame is included.
+
+    Args:
+        dss: xarray Dataset
+            Track statistics with track_type (1: MCS, 2: IDC), base_time and track_duration.
+        start_datetime, end_datetime: string or datetime
+            The period.
+
+    Returns:
+        idx_mcs, idx_idc: numpy arrays of int
+            Track indices of the two classes.
+        bt_last: numpy array of datetime64
+            Time of the last step of every track in the file.
+    """
+    base_time = dss['base_time'].values
+    duration = dss['track_duration'].values.astype(int)
+    track_type = dss['track_type'].values
+    bt_last = base_time[np.arange(len(duration)), np.maximum(duration, 1) - 1]
+    # (NaT compares False: a track without any time is not selected)
+    alive = (base_time[:, 0] <= np.datetime64(end_datetime)) & (bt_last >= np.datetime64(start_datetime))
+    idx_mcs, idx_idc = (np.flatnonzero(alive & (track_type == code)) for code in (1, 2))
+    print(f'Number of tracks within input period: {len(idx_mcs)} MCS, {len(idx_idc)} IDC')
+    return idx_mcs, idx_idc, bt_last
+
+#-----------------------------------------------------------------------
+def get_mcs_track_stats(trackstats_file, start_datetime, end_datetime, dt_thres, use_smooth=True, track_idc=False):
     """
     Subset tracks statistics data within start/end datetime
 
@@ -65,22 +94,32 @@ def get_mcs_track_stats(trackstats_file, start_datetime, end_datetime, dt_thres,
             A timedelta threshold to retain tracks.
         use_smooth: bool
             Use the smoothed track center (meanlon_smooth, meanlat_smooth) if the file has it (default True).
+        track_idc: bool
+            The file is from an MCS-IDC run (config track_idc: True, track_type 1: MCS, 2: IDC) (default False). The tracks are then
+            the MCS that are alive in the period, and track_dict has two more entries (see Returns).
 
     Returns:
         track_dict: dictionary
-            Dictionary containing track stats data.
+            Dictionary containing track stats data. With track_idc also
+                mcs_number: (ntracks,) number of each MCS in the file (1, 2, 3, ...), written on the maps instead of the track number
+                idc: dictionary of the IDC tracks: bt, lon, lat (tracks, times) and bt_last (tracks,), numpy arrays
     """
     # Read track stats file
     dss = load_trackstats(trackstats_file, variables=['base_time', 'meanlon', 'meanlat', 'meanlon_smooth', 'meanlat_smooth', 'pf_lon', 'pf_lat', 'pf_lon_centroid', 'pf_lat_centroid', 'pf_area'], fragments=False)
-    idx, ntracks, time_res = _select_tracks(dss, start_datetime, end_datetime)
+    if track_idc:
+        idx, idx_idc, bt_last = _select_mcs_idc_tracks(dss, start_datetime, end_datetime)
+        ntracks, time_res = len(idx), dss.attrs['time_resolution_hour']
+        idx = idx if ntracks > 0 else slice(0, 0)       # (as in _select_tracks)
+    else:
+        idx, ntracks, time_res = _select_tracks(dss, start_datetime, end_datetime)
 
     # Check if smoothed coordinates exist, otherwise use regular coordinates
     if use_smooth and 'meanlon_smooth' in dss.variables and 'meanlat_smooth' in dss.variables:
-        track_ccs_lon = dss['meanlon_smooth'].isel(tracks=idx)
-        track_ccs_lat = dss['meanlat_smooth'].isel(tracks=idx)
+        lon_name, lat_name = 'meanlon_smooth', 'meanlat_smooth'
     else:
-        track_ccs_lon = dss['meanlon'].isel(tracks=idx)
-        track_ccs_lat = dss['meanlat'].isel(tracks=idx)
+        lon_name, lat_name = 'meanlon', 'meanlat'
+    track_ccs_lon = dss[lon_name].isel(tracks=idx)
+    track_ccs_lat = dss[lat_name].isel(tracks=idx)
 
     # Check if PF centroid coordinates exist, otherwise use PF mean lat/lon coordinates
     if 'pf_lon_centroid' in dss.variables and 'pf_lat_centroid' in dss.variables:
@@ -111,6 +150,12 @@ def get_mcs_track_stats(trackstats_file, start_datetime, end_datetime, dt_thres,
         'dt_thres': dt_thres,
         'time_res': time_res,
     }
+    if track_idc:
+        # Read the few MCS of the period now (every frame uses them), and the IDC tracks as plain arrays
+        track_dict = {k: v.load() if hasattr(v, 'load') else v for k, v in track_dict.items()}
+        track_dict['mcs_number'] = dss['mcs_number'].values[idx].astype(int)
+        track_dict['idc'] = {'bt': dss['base_time'].values[idx_idc], 'lon': dss[lon_name].values[idx_idc],
+                             'lat': dss[lat_name].values[idx_idc], 'bt_last': bt_last[idx_idc]}
 
     return track_dict
 

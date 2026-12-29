@@ -4,16 +4,78 @@ import logging
 import numpy as np
 import xarray as xr
 import pandas as pd
-from scipy.signal import medfilt2d
 from scipy.ndimage import label, filters
 from astropy.convolution import Box2DKernel, convolve
 from pyflextrkr import netcdf_io as net
+from pyflextrkr.input_sources import add_input_sources, fill_missing_variables, select_pass_variables, minutes_apart
 from pyflextrkr.ftfunctions import olr_to_tb
 from pyflextrkr.futyan3 import futyan3
 from pyflextrkr.label_and_grow_features import label_and_grow_features
 from pyflextrkr.ftfunctions import sort_renumber, sort_renumber2vars, link_pf_tb, pad_and_extend, call_adjust_axis 
 from pyflextrkr.sl3d_func import run_sl3d
 from pyflextrkr.ft_utilities import get_timestamp_from_filename_single, get_pixel_area
+
+def linkpf_field(values, observed=None):
+    """
+    The field that is smoothed to find the precipitation features (PF) that join clouds, from a variable of SL3D.
+
+    The smoothing leaves out missing pixels: their neighbors are averaged over the rest of the window. That is right where there are no
+    radar data, but not in clear air, where it would make the echo at the edge of a PF stronger than it is. So clear air is 0.
+
+    Args:
+        values: np.array [y, x]
+            Reflectivity [dBZ] or another variable, NaN without echo and without data. It is not changed.
+        observed: bool np.array [y, x] (default: None = not known, the missing pixels stay missing)
+            Pixels that the radar observes, with or without echo.
+
+    Returns:
+        field: np.array [y, x]
+            The values, 0 where they are 0 or less and in clear air, NaN without data.
+    """
+    field = np.copy(values)
+    field[field <= 0] = 0
+    if observed is not None:
+        field[np.isnan(field) & observed] = 0
+    return field
+
+
+def fill_missing_median(field, size, chunk=200000):
+    """
+    Fill the missing pixels of a 2D field with the median of the valid pixels in a window around them.
+
+    Only the missing pixels are calculated and the valid pixels do not change. Missing data are left out of the median:
+    scipy.signal.medfilt2d, which was used before, sorts NaN as if they were numbers, so that many pixels with enough valid neighbors
+    stayed missing and others got a wrong value, and it takes the outside of the domain as 0.
+
+    Args:
+        field: np.array [y, x]
+            2D field with NaN for missing data.
+        size: int
+            Width of the window [pixels], odd (config medfiltsize).
+        chunk: int (default: 200000)
+            Number of pixels calculated at once (limits the memory).
+
+    Returns:
+        filled: np.array [y, x]
+            Copy of the field; NaN only where the window has no valid pixel.
+    """
+    filled = np.copy(field)
+    half = int(size) // 2
+    yidx, xidx = np.nonzero(np.isnan(field))
+    # View of the window around every pixel; the outside of the domain is missing
+    padded = np.pad(field, half, constant_values=np.nan)
+    windows = np.lib.stride_tricks.sliding_window_view(padded, (2 * half + 1, 2 * half + 1))
+    # Loop over chunks of missing pixels
+    for i in range(0, len(yidx), chunk):
+        yc, xc = yidx[i:i + chunk], xidx[i:i + chunk]
+        # Sort the values of each window (NaN is sorted last) and take the middle of the valid ones
+        values = np.sort(windows[yc, xc].reshape(len(yc), -1), axis=1)
+        nvalid = np.count_nonzero(~np.isnan(values), axis=1)
+        row = np.arange(len(yc))
+        # (a window without a valid pixel has NaN in every place)
+        filled[yc, xc] = 0.5 * (values[row, np.maximum(nvalid - 1, 0) // 2] + values[row, nvalid // 2])
+    return filled
+
 
 def idclouds_tbpf(
     input_data,
@@ -33,7 +95,6 @@ def idclouds_tbpf(
         cloudid_outfile: string
             Cloudid file name.
     """
-    np.set_printoptions(threshold=np.inf)
     logger = logging.getLogger(__name__)
     logger.debug(f"Processing {input_data}.")
 
@@ -43,7 +104,7 @@ def idclouds_tbpf(
     input_format = config.get("input_format", "netcdf")
     # Flag to handle a special case for 'gpmirimerg'
     clouddatasource = config['clouddatasource']
-    # Set medfilt2d kernel_size, this determines the filter window dimension
+    # Width of the window [pixels] that fills missing Tb with the median of its valid pixels
     medfiltsize = config.get('medfiltsize', 5)
     idclouds_hourly = config.get('idclouds_hourly', 0)
     idclouds_minute = config.get('idclouds_minute', 0)
@@ -131,7 +192,22 @@ def idclouds_tbpf(
         # Read in data
         # decode_timedelta=False suppresses FutureWarning for variables whose
         # units attribute looks timedelta-like (e.g. 'base_time' with units='seconds')
-        rawdata = xr.open_dataset(input_data, decode_timedelta=False)
+        # The file is read and closed at once: a file that is left open is closed later by Python's garbage collection, which can leave a netCDF
+        # lock of xarray locked while this worker writes a file (this task, or a later step on this worker, then waits for ever)
+        with xr.open_dataset(input_data, decode_timedelta=False) as ds_file:
+            if "radar3d" not in feature_type:
+                # Only the variables used below (SL3D reads more of them, whose names are in its own settings)
+                ir_varname = olr_varname if olr2tb is True else tb_varname
+                keep_vars = (ir_varname, pcp_varname, time_coordname, y_coordname, x_coordname, *(config.get("pass_varname") or ()),
+                             *(config.get("input_convert") or ()))
+                ds_file = ds_file[[var for var in keep_vars if var in ds_file.variables]]
+            rawdata = ds_file.load()
+        # Optional: variables in separate files on the same grid, and unit conversions of the input variables
+        if config.get("input_sources", None) or config.get("input_convert", None):
+            rawdata = add_input_sources(rawdata, config)
+        # Optional: variables (other than the Tb and the reflectivity) that a file does not have are missing data, not an error
+        if config.get("input_fill_missing", False):
+            rawdata = fill_missing_variables(rawdata, config, filename=str(input_data))
 
         # Get dimension names from the file
         dims_file = []
@@ -233,7 +309,6 @@ def idclouds_tbpf(
     else:
         # Read Tb from data
         original_ir = rawdata[tb_varname].values
-    # rawdata.close()
 
     # Loop over each time
     ntimes = get_length(time_decode)
@@ -252,7 +327,7 @@ def idclouds_tbpf(
         # within the allowed difference from idclouds_dt_thresh
         # If so proceed, otherwise, skip this time
         if idclouds_hourly == 1:
-            if np.absolute(iminute - idclouds_minute) < idclouds_dt_thresh:
+            if minutes_apart(iminute, idclouds_minute) < idclouds_dt_thresh:
                 idclouds_proceed = 1
             else:
                 idclouds_proceed = 0
@@ -271,19 +346,11 @@ def idclouds_tbpf(
                 logger.error(f'Tracking will exit now.')
                 sys.exit()
 
-            # Use median filter to fill in missing values
-            ir_filt = medfilt2d(in_ir, kernel_size=medfiltsize)
-            # Copy the original IR data
-            out_ir = np.copy(in_ir)
-            # Create a mask for the missing pixels
-            missmask = np.isnan(in_ir)
-            # Fill in the missing pixels with the filtered values, retain the rest
-            out_ir[missmask] = ir_filt[missmask]
-
             #####################################################
-            # Mask brightness temperatures outside of normal range
-            out_ir[out_ir < mintb_thresh] = np.nan
-            out_ir[out_ir > maxtb_thresh] = np.nan
+            # Mask brightness temperatures outside of normal range (before the filling, so that these pixels are filled too)
+            out_ir = np.where((in_ir >= mintb_thresh) & (in_ir <= maxtb_thresh), in_ir, np.nan)
+            # Fill the missing pixels with the median of the valid pixels around them, retain the rest
+            out_ir = fill_missing_median(out_ir, medfiltsize)
 
             # proceed if file covers the geographic region in interest
             if (len(indicesx) > 0) and (len(indicesy) > 0):
@@ -357,15 +424,19 @@ def idclouds_tbpf(
 
                             # Run SL3D algorithm for 3D reflectivity data
                             if "radar3d" in feature_type:
-                                sl3d_dict, sl3d_attrs = run_sl3d(rawdata, config)
-                                # Set linkpf variable
-                                pcp_linkpf = sl3d_dict[linkpf_varname]
+                                # (one time: that of the Tb)
+                                rawdata_tt = rawdata.isel({time_dimname: tt}) if time_dimname in rawdata.dims else rawdata
+                                sl3d_dict, sl3d_attrs = run_sl3d(rawdata_tt, config)
+                                # The pixels that the radar observes (not output variables)
+                                observed = {"reflectivity_comp": sl3d_dict.pop("observed_comp"),
+                                            "reflectivity_lowlevel": sl3d_dict.pop("observed_lowlevel")}
+                                # Set linkpf variable: observed pixels without echo are 0, as those below 0 dBZ
+                                pcp_linkpf = linkpf_field(sl3d_dict[linkpf_varname], observed.get(linkpf_varname))
                             else:
                                 # Use precipitation as linkpf variable
                                 pcp_linkpf = pcp                          
-
-                            # Replace values <=0 with 0 before smoothing
-                            pcp_linkpf[pcp_linkpf <= 0] = 0
+                                # Replace values <=0 with 0 before smoothing
+                                pcp_linkpf[pcp_linkpf <= 0] = 0
 
                             # Check piriodic boundary conditions
                             if pbc_direction != 'none':
@@ -538,6 +609,8 @@ def idclouds_tbpf(
                             sl3d_dict=sl3d_dict,
                             sl3d_attrs=sl3d_attrs,
                             pbc_direction=pbc_direction,
+                            ds_pass=select_pass_variables(rawdata, config, tt),
+                            missing_sources=rawdata.attrs.get("missing_sources", None),
                         )
                         logger.info(f"{cloudid_outfile}")
 

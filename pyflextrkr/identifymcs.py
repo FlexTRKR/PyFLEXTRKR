@@ -4,7 +4,7 @@ import os
 import sys
 import xarray as xr
 import logging
-from pyflextrkr.ft_utilities import load_sparse_trackstats
+from pyflextrkr.ft_utilities import get_calendar, load_sparse_trackstats, time_steps
 from pyflextrkr.smooth_trajectory import smooth_trajectory
 
 def identifymcs_tb(config):
@@ -42,7 +42,6 @@ def identifymcs_tb(config):
     fillval_f = np.nan
     max_trackduration = int(max(duration_range))
 
-    np.set_printoptions(threshold=np.inf)
     logger = logging.getLogger(__name__)
     logger.info("Identifying MCS based on Tb statistics")
 
@@ -90,56 +89,11 @@ def identifymcs_tb(config):
 
     ###################################################################
     # Identify MCSs
-    trackidx_mcs = []
-    trackid_nonmcs = []
-
-    mcstype = np.zeros(ntracks_all, dtype=np.int16)
-    mcsstatus = np.full((ntracks_all, max_trackduration), fillval, dtype=np.int16)
-
-    logger.debug(f"Total number of tracks to check: {ntracks_all}")
-    for nt in range(0, ntracks_all):
-        # Get data for a given track
-        track_corearea = trackstat_corearea[nt, :].data
-        # Get CCS area
-        track_ccsarea = trackstat_corearea[nt, :].data + trackstat_coldarea[nt, :].data
-
-        # Remove fill values
-        track_corearea = track_corearea[
-            (~np.isnan(track_corearea)) & (track_corearea != 0)
-        ]
-        track_ccsarea = track_ccsarea[~np.isnan(track_ccsarea)]
-
-        # Must have a cold core
-        if np.shape(track_corearea)[0] != 0 and np.nanmax(track_corearea > 0):
-
-            # Cold cloud shield area requirement
-            iccs = np.array(np.where(track_ccsarea > mcs_tb_area_thresh))[0, :]
-            nccs = len(iccs)
-
-            # Find continuous times
-            groups = np.split(iccs, np.where(np.diff(iccs) > timegap)[0] + 1)
-            nbreaks = len(groups)
-
-            # System may have multiple periods satisfying area and duration requirements
-            # Loop over each period
-            if len(iccs) > 0:
-                for t in range(0, nbreaks):
-                    # Duration requirement
-                    # Duration length should be group's last index - first index + 1
-                    duration_group = np.multiply(
-                        (groups[t][-1] - groups[t][0] + 1), time_resolution
-                    )
-                    if duration_group >= duration_thresh:
-                        mcstype[nt] = 1
-                        mcsstatus[nt, groups[t][:]] = 1
-                        trackidx_mcs = np.append(trackidx_mcs, nt)
-                    else:
-                        # Size requirement met but too short of a period
-                        trackid_nonmcs = np.append(trackid_nonmcs, nt)
-
-            else:
-                # Size requirement not met
-                trackid_nonmcs = np.append(trackid_nonmcs, nt)
+    trackidx_mcs, trackid_nonmcs, mcstype, mcsstatus = identify_mcs_tracks(
+        trackstat_corearea, trackstat_coldarea, ntracks_all, mcs_tb_area_thresh,
+        timegap, time_resolution, duration_thresh, max_trackduration, fillval, logger,
+        basetime, get_calendar(config)
+    )
 
     ################################################################
     # Get unique track indices
@@ -163,94 +117,35 @@ def identifymcs_tb(config):
     # trackidx_mcs is the index number, want the track number so add one
     mcstracknumbers = np.copy(trackidx_mcs) + 1
 
-
-    ###############################################################
-    # Find small merging and spliting clouds and add to MCS
-    mcs_merge_cloudnumber = np.full((nmcs, max_trackduration, nmaxmerge), fillval, dtype=np.int32)
-    mcs_merge_status = np.full((nmcs, max_trackduration, nmaxmerge), fillval, dtype=np.int32)
-    mcs_merge_ccsarea = np.full((nmcs, max_trackduration, nmaxmerge), fillval_f, dtype=np.float32)
-    mcs_split_cloudnumber = np.full((nmcs, max_trackduration, nmaxmerge), fillval, dtype=np.int32)
-    mcs_split_status = np.full((nmcs, max_trackduration, nmaxmerge), fillval, dtype=np.int32)
-    mcs_split_ccsarea = np.full((nmcs, max_trackduration, nmaxmerge), fillval_f, dtype=np.float32)
-
-    # Loop through each MCS and link small clouds merging in
-    for imcs in np.arange(0, nmcs):
-        ###################################################################################
-        # Find tracks that end as merging with the MCS
-        mergetrack_idx = np.where(end_merge_tracknumber == mcstracknumbers[imcs])[0]
-        if len(mergetrack_idx) > 0:
-            # Isolate merge tracks that have short duration
-            mergetrack_idx = mergetrack_idx[trackstat_lifetime[mergetrack_idx] < merge_duration]
-
-            # Make sure the merge tracks are not MCS
-            mergetrack_idx = mergetrack_idx[np.isin(mergetrack_idx, trackidx_mcs, invert=True)]
-            if len(mergetrack_idx) > 0:
-                # Get data for merging tracks
-                mergingcloudnumber = cloudnumbers[mergetrack_idx, :].data
-                mergingbasetime = basetime[mergetrack_idx, :].data
-                mergingstatus = track_status[mergetrack_idx, :].data
-                mergingccsarea = trackstat_corearea[mergetrack_idx, :].data +\
-                                 trackstat_coldarea[mergetrack_idx, :].data
-
-                # Get MCS basetime
-                imcsbasetime = basetime[int(mcstracknumbers[imcs])-1, :].data
-
-                # Loop through each timestep in the MCS track
-                for t in np.arange(0, len(imcsbasetime)):
-                    # Find merging cloud times that match current MCS track time
-                    timematch = np.where(mergingbasetime == imcsbasetime[int(t)])[0]
-                    nmergers = len(timematch)
-                    if nmergers > 0:
-                        # Find the smaller value between the two
-                        # to make sure it fits into the array
-                        nmergers_sav = np.min([nmergers, nmaxmerge])
-                        mcs_merge_cloudnumber[imcs, int(t), 0:nmergers_sav] = mergingcloudnumber[timematch[0:nmergers_sav]]
-                        mcs_merge_status[imcs, int(t), 0:nmergers_sav] = mergingstatus[timematch[0:nmergers_sav]]
-                        mcs_merge_ccsarea[imcs, int(t), 0:nmergers_sav] = mergingccsarea[timematch[0:nmergers_sav]]
-                        if (nmergers > nmaxmerge):
-                            logger.warning(f'WARNING: nmergers ({nmergers}) > nmaxmerge ({nmaxmerge}), ' + \
-                                'only partial merge clouds are saved.')
-                            logger.warning(f'MCS track index: {imcs}')
-                            logger.warning(f'Increase nmaxmerge to avoid this WARNING.')
-
-        ###################################################################################
-        # Find tracks that split from the MCS
-        splittrack_idx = np.where(start_split_tracknumber == mcstracknumbers[imcs])[0]
-        if len(splittrack_idx) > 0:
-            # Isolate split tracks that have short duration
-            splittrack_idx = splittrack_idx[trackstat_lifetime[splittrack_idx] < split_duration]
-
-            # Make sure the split tracks are not MCS
-            splittrack_idx = splittrack_idx[np.isin(splittrack_idx, trackidx_mcs, invert=True)]
-            if len(splittrack_idx) > 0:
-                # Get data for split tracks
-                splittingcloudnumber = cloudnumbers[splittrack_idx, :].data
-                splittingbasetime = basetime[splittrack_idx, :].data
-                splittingstatus = track_status[splittrack_idx, :].data
-                splittingccsarea = trackstat_corearea[splittrack_idx, :].data +\
-                                   trackstat_coldarea[splittrack_idx, :].data
-
-                # Get MCS basetime
-                imcsbasetime = basetime[int(mcstracknumbers[imcs]) - 1, :].data
-
-                # Loop through each timestep in the MCS track
-                for t in np.arange(0, len(imcsbasetime)):
-                    # Find splitting cloud times that match current MCS track time
-                    timematch = np.where(splittingbasetime == imcsbasetime[int(t)])[0]
-                    nspliters = len(timematch)
-                    if nspliters > 0:
-                        # Find the smaller value between the two
-                        # to make sure it fits into the array
-                        nspliters_sav = np.min([nspliters, nmaxmerge])
-                        mcs_split_cloudnumber[imcs, int(t), 0:nspliters_sav] = splittingcloudnumber[timematch[0:nspliters_sav]]
-                        mcs_split_status[imcs, int(t), 0:nspliters_sav] = splittingstatus[timematch[0:nspliters_sav]]
-                        mcs_split_ccsarea[imcs, int(t), 0:nspliters_sav] = splittingccsarea[timematch[0:nspliters_sav]]
-                        if (nspliters > nmaxmerge):
-                            logger.warning(f'WARNING: nspliters ({nspliters}) > nmaxmerge ({nmaxmerge}), ' + \
-                                'only partial split clouds are saved.')
-                            logger.warning(f'MCS track index: {imcs}')
-                            logger.warning(f'Increase nmaxmerge to avoid this WARNING.')
-
+    ###########################################################################
+    # Find small merging and splitting clouds and add to MCS
+    (
+        mcs_merge_cloudnumber,
+        mcs_merge_status,
+        mcs_merge_ccsarea,
+        mcs_split_cloudnumber,
+        mcs_split_status,
+        mcs_split_ccsarea
+    ) = identify_merge_split_clouds(
+        nmcs, 
+        mcstracknumbers, 
+        end_merge_tracknumber, 
+        start_split_tracknumber,
+        trackstat_lifetime,
+        merge_duration,
+        split_duration,
+        trackidx_mcs,
+        cloudnumbers,
+        basetime,
+        track_status,
+        trackstat_corearea,
+        trackstat_coldarea,
+        max_trackduration,
+        nmaxmerge,
+        fillval,
+        fillval_f,
+        logger
+    )
 
     ###########################################################################
     # Prepare output dataset
@@ -298,6 +193,7 @@ def identifymcs_tb(config):
     ]
     dsout = dsout.drop_vars(drop_vars_list)
 
+    ###########################################################################
     # Run smoothing on the trajectory
     lon_smooth = np.full((nmcs, max_trackduration), fillval_f, dtype=np.float32)
     lat_smooth = np.full((nmcs, max_trackduration), fillval_f, dtype=np.float32)
@@ -441,3 +337,274 @@ def identifymcs_tb(config):
     logger.info(f"{statistics_outfile}")
 
     return statistics_outfile
+
+
+def identify_mcs_tracks(
+        trackstat_corearea, 
+        trackstat_coldarea, 
+        ntracks_all, 
+        mcs_tb_area_thresh,
+        timegap,
+        time_resolution, 
+        duration_thresh,
+        max_trackduration,
+        fillval, 
+        logger,
+        basetime,
+        calendar="standard",
+):
+    """
+    Identify tracks that meet MCS criteria based on area and duration thresholds.
+    
+    Args:
+        trackstat_corearea: numpy sparse array
+            Core area for each track and time
+        trackstat_coldarea: numpy sparse array
+            Cold area for each track and time
+        ntracks_all: int
+            Total number of tracks to check
+        mcs_tb_area_thresh: float
+            Area threshold for MCS cold cloud shield
+        timegap: float
+            Largest number of time steps from one time to the next in one period: 1 joins only consecutive times
+        time_resolution: float
+            Time resolution of the data
+        duration_thresh: float
+            Minimum duration required for MCS classification
+        max_trackduration: int
+            Maximum track duration
+        fillval: int
+            Fill value for missing data
+        logger: object
+            Logger object for messages
+        basetime: numpy sparse array
+            Epoch time [s] for each track and time: hours without data are gaps
+        calendar: string (default: 'standard')
+            'standard' or 'noleap' (ft_utilities.get_calendar)
+        
+    Returns:
+        tuple: (trackidx_mcs, trackid_nonmcs, mcstype, mcsstatus)
+            trackidx_mcs: list
+                Indices of tracks classified as MCS
+            trackid_nonmcs: list
+                Indices of tracks not classified as MCS
+            mcstype: ndarray
+                Array indicating MCS type for each track
+            mcsstatus: ndarray
+                2D array of MCS status for each track and time
+    """
+    trackidx_mcs = []
+    trackid_nonmcs = []
+
+    mcstype = np.zeros(ntracks_all, dtype=np.int16)
+    mcsstatus = np.full((ntracks_all, max_trackduration), fillval, dtype=np.int16)
+
+    logger.debug(f"Total number of tracks to check: {ntracks_all}")
+    for nt in range(0, ntracks_all):
+        # Get data for a given track
+        track_corearea = trackstat_corearea[nt, :].data
+        # Get CCS area
+        track_ccsarea = trackstat_corearea[nt, :].data + trackstat_coldarea[nt, :].data
+
+        # Remove fill values
+        track_corearea = track_corearea[
+            (~np.isnan(track_corearea)) & (track_corearea != 0)
+        ]
+        # Time step of every entry (hours without data are gaps)
+        track_steps = time_steps(basetime[nt, :].data, time_resolution, calendar)
+        track_steps = track_steps[~np.isnan(track_ccsarea)]
+        track_ccsarea = track_ccsarea[~np.isnan(track_ccsarea)]
+
+        # Must have a cold core
+        if np.shape(track_corearea)[0] != 0 and np.nanmax(track_corearea > 0):
+
+            # Cold cloud shield area requirement
+            iccs = np.array(np.where(track_ccsarea > mcs_tb_area_thresh))[0, :]
+            nccs = len(iccs)
+
+            # Find continuous times
+            groups = np.split(iccs, np.where(np.diff(track_steps[iccs]) > timegap)[0] + 1)
+            nbreaks = len(groups)
+
+            # System may have multiple periods satisfying area and duration requirements
+            # Loop over each period
+            if len(iccs) > 0:
+                for t in range(0, nbreaks):
+                    # Duration requirement
+                    # Duration length should be group's last step - first step + 1
+                    duration_group = np.multiply(
+                        (track_steps[groups[t][-1]] - track_steps[groups[t][0]] + 1), time_resolution
+                    )
+                    if duration_group >= duration_thresh:
+                        mcstype[nt] = 1
+                        mcsstatus[nt, groups[t][:]] = 1
+                        trackidx_mcs = np.append(trackidx_mcs, nt)
+                    else:
+                        # Size requirement met but too short of a period
+                        trackid_nonmcs = np.append(trackid_nonmcs, nt)
+
+            else:
+                # Size requirement not met
+                trackid_nonmcs = np.append(trackid_nonmcs, nt)
+                
+    return trackidx_mcs, trackid_nonmcs, mcstype, mcsstatus
+
+
+def identify_merge_split_clouds(
+    nmcs, 
+    mcstracknumbers, 
+    end_merge_tracknumber, 
+    start_split_tracknumber,
+    trackstat_lifetime,
+    merge_duration,
+    split_duration,
+    trackidx_mcs,
+    cloudnumbers,
+    basetime,
+    track_status,
+    trackstat_corearea,
+    trackstat_coldarea,
+    max_trackduration,
+    nmaxmerge,
+    fillval,
+    fillval_f,
+    logger
+):
+    """
+    Identify small cloud systems that merge into or split from MCSs.
+    
+    Args:
+        nmcs: int
+            Number of MCSs identified
+        mcstracknumbers: ndarray
+            Track numbers of identified MCSs (1-based)
+        end_merge_tracknumber: ndarray
+            Track numbers that other tracks merge into at their end
+        start_split_tracknumber: ndarray
+            Track numbers that other tracks split from at their start
+        trackstat_lifetime: ndarray
+            Lifetime of each track in physical time units
+        merge_duration: float
+            Maximum duration for merging tracks to be considered "small"
+        split_duration: float
+            Maximum duration for splitting tracks to be considered "small"
+        trackidx_mcs: ndarray
+            Indices of tracks classified as MCS (0-based)
+        cloudnumbers: sparse array
+            Cloud numbers for each track and time
+        basetime: sparse array
+            Base time for each track and time
+        track_status: sparse array
+            Status for each track and time
+        trackstat_corearea: sparse array
+            Core area for each track and time
+        trackstat_coldarea: sparse array
+            Cold area for each track and time
+        max_trackduration: int
+            Maximum track duration
+        nmaxmerge: int
+            Maximum number of merging/splitting tracks to store
+        fillval: int
+            Fill value for integer data
+        fillval_f: float
+            Fill value for floating-point data
+        logger: Logger
+            Logger object for messages
+            
+    Returns:
+        tuple: (mcs_merge_cloudnumber, mcs_merge_status, mcs_merge_ccsarea,
+                mcs_split_cloudnumber, mcs_split_status, mcs_split_ccsarea)
+            Arrays containing information about merging and splitting clouds
+    """
+    # Initialize arrays for merging and splitting clouds
+    mcs_merge_cloudnumber = np.full((nmcs, max_trackduration, nmaxmerge), fillval, dtype=np.int32)
+    mcs_merge_status = np.full((nmcs, max_trackduration, nmaxmerge), fillval, dtype=np.int32)
+    mcs_merge_ccsarea = np.full((nmcs, max_trackduration, nmaxmerge), fillval_f, dtype=np.float32)
+    mcs_split_cloudnumber = np.full((nmcs, max_trackduration, nmaxmerge), fillval, dtype=np.int32)
+    mcs_split_status = np.full((nmcs, max_trackduration, nmaxmerge), fillval, dtype=np.int32)
+    mcs_split_ccsarea = np.full((nmcs, max_trackduration, nmaxmerge), fillval_f, dtype=np.float32)
+
+    # Loop through each MCS and link small clouds merging in
+    for imcs in np.arange(0, nmcs):
+        # Find tracks that end as merging with the MCS
+        mergetrack_idx = np.where(end_merge_tracknumber == mcstracknumbers[imcs])[0]
+        if len(mergetrack_idx) > 0:
+            # Isolate merge tracks that have short duration
+            mergetrack_idx = mergetrack_idx[trackstat_lifetime[mergetrack_idx] < merge_duration]
+
+            # Make sure the merge tracks are not MCS
+            mergetrack_idx = mergetrack_idx[np.isin(mergetrack_idx, trackidx_mcs, invert=True)]
+            if len(mergetrack_idx) > 0:
+                # Get data for merging tracks
+                mergingcloudnumber = cloudnumbers[mergetrack_idx, :].data
+                mergingbasetime = basetime[mergetrack_idx, :].data
+                mergingstatus = track_status[mergetrack_idx, :].data
+                mergingccsarea = trackstat_corearea[mergetrack_idx, :].data +\
+                                trackstat_coldarea[mergetrack_idx, :].data
+
+                # Get MCS basetime
+                imcsbasetime = basetime[int(mcstracknumbers[imcs])-1, :].data
+
+                # Loop through each timestep in the MCS track
+                for t in np.arange(0, len(imcsbasetime)):
+                    # Find merging cloud times that match current MCS track time
+                    timematch = np.where(mergingbasetime == imcsbasetime[int(t)])[0]
+                    nmergers = len(timematch)
+                    if nmergers > 0:
+                        # Find the smaller value between the two
+                        # to make sure it fits into the array
+                        nmergers_sav = np.min([nmergers, nmaxmerge])
+                        mcs_merge_cloudnumber[imcs, int(t), 0:nmergers_sav] = mergingcloudnumber[timematch[0:nmergers_sav]]
+                        mcs_merge_status[imcs, int(t), 0:nmergers_sav] = mergingstatus[timematch[0:nmergers_sav]]
+                        mcs_merge_ccsarea[imcs, int(t), 0:nmergers_sav] = mergingccsarea[timematch[0:nmergers_sav]]
+                        if (nmergers > nmaxmerge):
+                            logger.warning(f'WARNING: nmergers ({nmergers}) > nmaxmerge ({nmaxmerge}), ' + \
+                                'only partial merge clouds are saved.')
+                            logger.warning(f'MCS track index: {imcs}')
+                            logger.warning(f'Increase nmaxmerge to avoid this WARNING.')
+
+        # Find tracks that split from the MCS
+        splittrack_idx = np.where(start_split_tracknumber == mcstracknumbers[imcs])[0]
+        if len(splittrack_idx) > 0:
+            # Isolate split tracks that have short duration
+            splittrack_idx = splittrack_idx[trackstat_lifetime[splittrack_idx] < split_duration]
+
+            # Make sure the split tracks are not MCS
+            splittrack_idx = splittrack_idx[np.isin(splittrack_idx, trackidx_mcs, invert=True)]
+            if len(splittrack_idx) > 0:
+                # Get data for split tracks
+                splittingcloudnumber = cloudnumbers[splittrack_idx, :].data
+                splittingbasetime = basetime[splittrack_idx, :].data
+                splittingstatus = track_status[splittrack_idx, :].data
+                splittingccsarea = trackstat_corearea[splittrack_idx, :].data +\
+                                trackstat_coldarea[splittrack_idx, :].data
+
+                # Get MCS basetime
+                imcsbasetime = basetime[int(mcstracknumbers[imcs]) - 1, :].data
+
+                # Loop through each timestep in the MCS track
+                for t in np.arange(0, len(imcsbasetime)):
+                    # Find splitting cloud times that match current MCS track time
+                    timematch = np.where(splittingbasetime == imcsbasetime[int(t)])[0]
+                    nspliters = len(timematch)
+                    if nspliters > 0:
+                        # Find the smaller value between the two
+                        # to make sure it fits into the array
+                        nspliters_sav = np.min([nspliters, nmaxmerge])
+                        mcs_split_cloudnumber[imcs, int(t), 0:nspliters_sav] = splittingcloudnumber[timematch[0:nspliters_sav]]
+                        mcs_split_status[imcs, int(t), 0:nspliters_sav] = splittingstatus[timematch[0:nspliters_sav]]
+                        mcs_split_ccsarea[imcs, int(t), 0:nspliters_sav] = splittingccsarea[timematch[0:nspliters_sav]]
+                        if (nspliters > nmaxmerge):
+                            logger.warning(f'WARNING: nspliters ({nspliters}) > nmaxmerge ({nmaxmerge}), ' + \
+                                'only partial split clouds are saved.')
+                            logger.warning(f'MCS track index: {imcs}')
+                            logger.warning(f'Increase nmaxmerge to avoid this WARNING.')
+    
+    return (
+        mcs_merge_cloudnumber,
+        mcs_merge_status,
+        mcs_merge_ccsarea,
+        mcs_split_cloudnumber,
+        mcs_split_status,
+        mcs_split_ccsarea
+    )

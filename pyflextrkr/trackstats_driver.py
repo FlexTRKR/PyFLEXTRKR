@@ -26,7 +26,6 @@ def trackstats_driver(config):
             Track statistics file name.
     """
 
-    np.set_printoptions(threshold=np.inf)
     logger = logging.getLogger(__name__)
 
     logger.info('Calculating track statistics')

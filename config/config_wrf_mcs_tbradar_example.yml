@@ -80,6 +80,10 @@ z_coordname: 'level'
 feature_type: 'tb_pf_radar3d'
 
 # SL3D classification parameters
+# Since December 2026 the background of the peakedness test is a median that leaves out missing data, in a box that follows the local
+# grid spacing. The classes, and so the PFs and the MCS, differ from earlier runs. To get the earlier classification:
+#sl3d_window: 'uniform'
+#sl3d_background_method: 'scipy'      # (its result is not defined where the box has missing data)
 # Background box size to calculate peakedness [km]
 background_Box:  12.
 # Reflectivity threshold to fill low-level coverage gap [dBZ]
@@ -104,7 +108,7 @@ updraft_ReflGradiant_Thresh:  8.0
 updraft_ReflGradiant_MaxHeight:  7.0
 # Composite reflectivity threshold [dBZ] to be updraft
 updraft_CompRefl_Thresh:  40.0
-# Number of vertical level gaps allowed in calculating echo-top height
+# Echo-top height: N bridges at most N-1 vertical levels without echo (1: none)
 echotop_gap: 1
 # Height level (ASL) to save 2D reflectivity [km]
 dbz_lowlevel_asl: 2.0
@@ -112,7 +116,7 @@ dbz_lowlevel_asl: 2.0
 # Cloud identification parameters
 mincoldcorepix:  4  # Minimum number of pixels for the cold core
 smoothwindowdimensions:  30  # Dimension of the Box2DKernel filter on Tb.
-medfiltsize: 5      # Window size to perform medfilt2d to fill missing Tb pixels, must be an odd number
+medfiltsize: 5      # Window size [pixels] to fill missing Tb with the median of its valid pixels, must be an odd number
 geolimits: [-90, -360, 90, 360] # 4-element array to subset domain boundaries [lat_min, lon_min, lat_max, lon_max]
 area_thresh:  36  # [km^2] Minimum area to define a cloud
 miss_thresh:  0.35  # Missing data fraction threshold. If missing data exceeds this, the time frame will be omitted.
@@ -156,7 +160,7 @@ mcs_tb_gap: 1  # [unitless] Allowable temporal gap in Tb data for MCS area thres
 # MCS PF parameters
 mcs_pf_majoraxis_thresh:  100  # [km] MCS PF major axis length lower limit
 max_pf_majoraxis_thresh:  1800  # [km] MCS PF major axis length upper limit
-mcs_pf_durationthresh:  5  # [hour] PF minimum length of mcs
+mcs_pf_durationthresh:  6  # [hour] PF minimum length of mcs: at least this long (was: longer than 5)
 mcs_pf_majoraxis_for_lifetime:  20  # [km] Minimum PF size to count PF lifetime
 mcs_pf_gap:  1  # [unitless] Allowable temporal gap in PF data for MCS characteristics
 

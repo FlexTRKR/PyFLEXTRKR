@@ -87,7 +87,8 @@ The thresholds of the tracking (Tb, area, duration) are those of the published g
 | outputs | `--root-path` (fills `TRACK_DIR`): one new folder per campaign | `--root-path $SCRATCH/mcs_tbpf/2009` |
 | raw model output (remap template only) | `--raw-dir` (fills `RAW_DIR`) | `--raw-dir /path/to/raw_output` |
 | Slurm | `--account` (required), `--qos` (default `regular`), `--mail-user` | `--account <account>` |
-| size of the stats job | `--stats-nodes` (1 to 4; 4 for a year), `--stats-time` (default `06:00:00`; `02:00:00` with 4 nodes for a year) | `--stats-nodes 4 --stats-time 02:00:00` |
+| layout | `--layout`: `split` (default: a track job per month, all at once, then a stats job that stitches the months: much faster for a year of global data) or `single` (one job of all steps per year, on one node; recommended for the [MCS-IDC tracking](tbradar_mcs_idc.md#many-months-a-campaign)) | default |
+| size of the stats job (`--layout split`) | `--stats-nodes` (1 to 4; 4 for a year), `--stats-time` (default `06:00:00`; `02:00:00` with 4 nodes for a year) | `--stats-nodes 4 --stats-time 02:00:00` |
 | Python environment of the jobs | `--python-env` (default: the environment that runs the generator) | `--python-env /path/to/conda/env` |
 | keep the code of the jobs fixed | `--pin-code`: the jobs import the checkout of the generator, not whatever your installed copy holds when they start | |
 | step timings (optional) | `--profile-dir` | `--profile-dir $SCRATCH/mcs_tbpf/2009/profile` |
@@ -174,7 +175,8 @@ Nothing in the workflow assumes hourly data, but a few keys must follow the time
 - **`datatimeresolution`** must be the time step of the files, in hours (`0.5` for 30-minute data, `3.0` for 3-hourly data). The durations of
   the tracking are converted with it, and the monthly rain maps use it to turn rates (mm/h) into totals (mm) and counts of files into hours.
   The rain-map step compares it with the spacing of the files and stops if they differ, so a wrong value cannot scale the maps silently.
-- **Gaps in time steps.** `mcs_tb_gap` and `mcs_pf_gap` count time steps: with 30-minute data, `1` is 30 minutes; set `2` to keep one hour.
+- **Gaps in time steps.** `mcs_tb_gap` and `mcs_pf_gap` are the largest number of time steps from one time of a period to the next: `1` allows no missing time, `2` one. With 30-minute data `2` bridges one missing half hour, `3` a missing hour.
+  Times without a file count too: with `1`, one missing file inside a track starts a new period of the duration tests.
 - **`timegap`** [hours]: a longer gap between two files restarts the tracks. Keep it larger than the time step.
 - **The file names** must hold the time to the minute if there is more than one file per hour (e.g. `time_format: yyyymodd_hhmm` for
   `..._20200101_0030.nc`).
