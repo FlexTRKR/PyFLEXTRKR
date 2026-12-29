@@ -57,7 +57,7 @@ echo 'Tracking is done.'
 echo 'Making quicklook plots and animation ...'
 python ../visualization/examples/plot_mcs-idc_tracks.py --set config_file=${config_demo} \
     --set start_date=2025-06-13T06 --set end_date=2025-06-15T05 \
-    --set layout=top_bottom --set "figsize=[10,12.2]" --set n_workers=${nprocesses}
+    --set layout=top_bottom --set figsize_x=10 --set tight_margins=True --set n_workers=${nprocesses}
 echo 'View quicklook plots and animation here: '${dir_demo}'quicklooks_trackpaths/'
 
 echo 'Demo completed!'

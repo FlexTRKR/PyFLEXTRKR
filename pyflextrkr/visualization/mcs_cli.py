@@ -27,7 +27,7 @@ from pyflextrkr.ft_utilities import load_config, subset_files_timerange
 from pyflextrkr.visualization import cli_common, legacy
 from pyflextrkr.visualization.colors import truncate_colormap, concat_cmaps
 from pyflextrkr.visualization.mapcore import (
-    projection_key, extent_aspect, panel_fractions, figsize_for_aspect, check_lat_range, auto_map_domain, figure_margins,
+    projection_key, extent_aspect, panel_fractions, figsize_for_aspect, check_lat_range, auto_map_domain, figure_margins, tight_hspace,
     map_feature_styles, MCS_MAP_FEATURE_COLOR,
 )
 from pyflextrkr.visualization.runner import run_frames
@@ -96,6 +96,9 @@ def parse_cmd_args(argv=None, legacy_name=None):
     parser.add_argument("--cbar_spacing", type=float, default=None,
                         help="1 panel with 2 colorbars: the gap between them as a fraction of the map width (default 5/70, "
                              "widened if the text of the first colorbar needs more room)")
+    parser.add_argument("--tight_margins", type=int, default=0,
+                        help="little white space: the margins and the gap between 2 maps are only as large as the titles and labels need "
+                             "(0:no, 1:yes; not with --figsize, use --figsize_x for the width)")
     parser.add_argument("--extent_xy", type=float, nargs=4, default=None, metavar=('XMIN', 'XMAX', 'YMIN', 'YMAX'),
                         help="map domain as a rectangle in the coordinates of --projection [km] (not PlateCarree, not with --extent; "
                              "default: the domain of the data)")
@@ -509,9 +512,15 @@ def main(argv=None, legacy_name=None):
         layout = mcs_map.figure_layout(panels, var2_varname is not None, panel_layout, args_dict.get('cbar_thickness'),
                                        args_dict.get('cbar_spacing'), plot_info.get('grid_top'))
         panel_w, panel_h = panel_fractions(**layout['gridspec'], **layout['update'])
+        tight = bool(args_dict.get('tight_margins'))
+        if tight and panels == 2 and panel_layout == 'top_bottom':
+            # A smaller gap between the maps; the width of the maps does not depend on it
+            plot_info['hspace'] = tight_hspace(figsize_x * panel_w * aspect_yx, plot_info['fontsize'])
+            layout['update']['hspace'] = plot_info['hspace']
+            panel_w, panel_h = panel_fractions(**layout['gridspec'], **layout['update'])
         figsize = figsize_for_aspect(figsize_x, aspect_yx, panel_w, panel_h)
         # a short figure (a map much wider than high) gets margins in inches for the titles and labels
-        figsize, margins_in = figure_margins(figsize, layout['update'], plot_info['fontsize'])
+        figsize, margins_in = figure_margins(figsize, layout['update'], plot_info['fontsize'], tight=tight)
         plot_info['figsize'] = figsize
         plot_info['margins_in'] = margins_in
     print(f'Figure size (width, height) in inches: {figsize}')

@@ -65,7 +65,7 @@ CBAR_THICKNESS = dict(two_panels=0.02, one_panel=1 / 70, tb_only=0.03)
 CBAR_SPACING = 5 / 70
 
 def figure_layout(panels, has_var2, layout='top_bottom', cbar_thickness=None, cbar_spacing=None, grid_top=None,
-                  margins_in=None, height=None):
+                  margins_in=None, height=None, hspace=None):
     """
     The GridSpec numbers of the figure with the map(s) and the colorbar(s). The figure (plot_map_2panels, plot_map_1panel)
     and the figure size that follows from the shape of the map (mcs_cli.main) both use this, so they agree.
@@ -80,6 +80,7 @@ def figure_layout(panels, has_var2, layout='top_bottom', cbar_thickness=None, cb
         grid_top: top of the 1-panel map in the figure (None: GRID_1PANEL)
         margins_in, height: margins above and below the maps in inches (mapcore.figure_margins) and the height of the figure
             in inches, for a short figure (None: the margins of the layout, fractions of the height)
+        hspace: 2 panels, 'top_bottom': the gap between the maps as a fraction of the map height (None: GRID_2PANELS)
 
     Returns:
         dict(gridspec, update, cb_gridspec): the arguments of gridspec.GridSpec, of its update, and of the
@@ -95,6 +96,8 @@ def figure_layout(panels, has_var2, layout='top_bottom', cbar_thickness=None, cb
             gridspec['height_ratios'] = [1, t]
         else:
             gridspec['width_ratios'] = [1, t]
+            if hspace is not None:
+                update['hspace'] = hspace
     elif has_var2:
         t = CBAR_THICKNESS['one_panel'] if cbar_thickness is None else cbar_thickness
         s = CBAR_SPACING if cbar_spacing is None else cbar_spacing
@@ -252,6 +255,7 @@ def plot_map_2panels(pixel_dict, plot_info, map_info, track_dict):
                 cbar_thickness: thickness of the colorbars as a fraction of the map width / height (default: CBAR_THICKNESS)
                 cbar_spacing: 1-panel map: gap between the 2 colorbars as a fraction of the map width (default CBAR_SPACING, widened if the text needs room)
                 margins_in: (top, bottom) margins in inches of a short figure (mapcore.figure_margins; default: the fractions of the layout)
+                hspace: 2 maps, one above the other: the gap between them as a fraction of the map height (default: the layout)
                 track_halo_color, track_halo_width, track_halo_alpha: halo around paths, symbols and numbers
                 track_halo_text_only: the halo is around the numbers only (default False)
                 show_idc, idc_perim_width, idc_perim_color, idc_perim_alpha, idc_track_color, idc_track_linewidth, idc_track_linestyle:
@@ -404,7 +408,8 @@ def plot_map_2panels(pixel_dict, plot_info, map_info, track_dict):
     mpl.rcParams['font.size'] = fontsize
     # mpl.rcParams['font.family'] = 'Helvetica'
     fig = plt.figure(figsize=figsize, dpi=dpi, facecolor='w')
-    layout = figure_layout(2, True, panel_layout, plot_info.get('cbar_thickness'), margins_in=plot_info.get('margins_in'), height=figsize[1])
+    layout = figure_layout(2, True, panel_layout, plot_info.get('cbar_thickness'), margins_in=plot_info.get('margins_in'), height=figsize[1],
+                           hspace=plot_info.get('hspace'))
     gs = gridspec.GridSpec(**layout['gridspec'])
     gs.update(**layout['update'])
     if panel_layout == 'left_right':

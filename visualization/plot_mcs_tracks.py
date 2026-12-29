@@ -46,6 +46,7 @@ Track style (path, initiation symbol, number, halo; all default to the original 
 --perim_color --perim_alpha --perim_thick (km) --perim_width (pixels) --periodic_perimeter
 --pfdiam_color --pfdiam_lw --pfdiam_scale --show_pfdiam --show_legend --legend_loc
 --cbar_thickness (how thin the colorbars are) --cbar_spacing (gap between the 2 colorbars of a 1-panel map)
+--tight_margins (1: little white space around the maps)
 
 Figure:
 --output              output directory (default: quicklooks_trackpaths/ in the pixel-level directory)

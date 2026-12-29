@@ -551,7 +551,7 @@ def min_figure_height(fontsize, top_margin):
     return (0.045 * fontsize + 0.15) / top_margin
 
 #-----------------------------------------------------------------------
-def figure_margins(figsize, update, fontsize):
+def figure_margins(figsize, update, fontsize, tight=False):
     """
     A map much wider than high (the 60S-60N band of the globe, the Sahel) gives a short figure, and the margins of the layout
     above and below the maps, fractions of the figure height, are then too small for the title of the figure (1.5 x fontsize),
@@ -562,6 +562,7 @@ def figure_margins(figsize, update, fontsize):
         figsize: [width, height] in inches, from the shape of the map and the margins of the layout
         update: the layout, a dictionary with 'top' and 'bottom' (fractions of the figure height)
         fontsize: font size of the titles and labels
+        tight: True: margins in inches for a figure of any height, only as large as the titles and labels need (default False)
 
     Returns:
         figsize [width, height], and the margins (top, bottom) in inches for figure_layout (None: the margins of the layout
@@ -569,11 +570,36 @@ def figure_margins(figsize, update, fontsize):
     """
     width, height = figsize
     top_in = 0.045 * fontsize + 0.15
-    if (1.0 - update['top']) * height >= top_in:
+    labels_in = (fontsize + 7.0) / 72.0 + 0.15                    # the longitude labels below a map
+    if tight:
+        # the space that the text needs, not a fraction of the height
+        bottom_in = labels_in
+    elif (1.0 - update['top']) * height >= top_in:
         return figsize, None
-    bottom_in = max(update['bottom'] * height, (fontsize + 7.0) / 72.0 + 0.15)
+    else:
+        bottom_in = max(update['bottom'] * height, labels_in)
     content = (update['top'] - update['bottom']) * height          # the maps, the gaps between them, the colorbars below them
     return [width, round(content + top_in + bottom_in, 2)], (top_in, bottom_in)
+
+#-----------------------------------------------------------------------
+def tight_hspace(map_height, fontsize):
+    """
+    The gap between two maps, one above the other, that has just enough room for the longitude labels of the upper map and the title of the
+    lower map (1.2 x fontsize).
+
+    Args:
+        map_height: float
+            Height of one map [inches].
+        fontsize: float
+            Font size of the titles and labels [points].
+
+    Returns:
+        hspace: float
+            The gap as a fraction of the map height (hspace of a GridSpec).
+    """
+    labels_in = (fontsize + 7.0) / 72.0 + 0.05
+    title_in = (1.2 * fontsize + 6.0) / 72.0 + 0.05
+    return (labels_in + title_in) / map_height
 
 #-----------------------------------------------------------------------
 def norm_lon(lon):

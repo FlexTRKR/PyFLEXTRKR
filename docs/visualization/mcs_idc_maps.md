@@ -22,7 +22,7 @@ For the layout of the figure above, with one panel above the other:
 ```bash
 python "visualization/examples/plot_mcs-idc_tracks.py" --set config_file=/path/to/config.yml \
     --set start_date=2025-06-14T12 --set end_date=2025-06-14T12 \
-    --set layout=top_bottom --set "figsize=[10,12.2]" --set run_ffmpeg=false
+    --set layout=top_bottom --set figsize_x=10 --set tight_margins=True --set run_ffmpeg=false
 ```
 
 No tracking run yet? [`demos/demo_mcs_idc_mrms.sh`](../../demos/demo_mcs_idc_mrms.sh) tracks 2 days of MRMS data and makes these maps.
@@ -48,6 +48,7 @@ Every setting is a variable at the top of [the script](../../visualization/examp
 | `start_date`, `end_date` | | Period to plot, both ends included |
 | `layout` | `left_right` | `top_bottom`: one panel above the other |
 | `figsize_x`, `figsize` | `16`, not set | Width of the figure [inches]; `figsize=[10,12]` sets the width and height |
+| `tight_margins` | `False` | `True`: little white space around the maps (not with `figsize`) |
 | `dbz_varname` | `reflectivity_lowlevel` | `reflectivity_comp`: composite reflectivity |
 | `extent_xy` | the contiguous US | Map region [km] in the map projection; `None`: the whole domain of the data |
 | `show_idc` | `True` | `False`: only the MCS |

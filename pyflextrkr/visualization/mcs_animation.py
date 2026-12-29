@@ -70,6 +70,7 @@ DEFAULTS = dict(
     # 1 panel and the width of the product): color, width in km, transparency (only with a color)
     # (perim_width: in pixels, replaces perim_thick)
     var2_levels=None, tb_nan_color=None, perim_color=None, perim_thick=None, perim_width=None, perim_alpha=None,
+    tight_margins=None,                                   # True: little white space around the maps (not with figsize)
     cbar_thickness=None, cbar_spacing=None,               # how thin the colorbars are; the gap between the 2 colorbars of a 1-panel map
     # What to run
     run_plotting=True,                                    # False: use the PNG files that exist
@@ -242,6 +243,7 @@ def plot_options(p):
         perim_alpha=p['perim_alpha'],
         cbar_thickness=p['cbar_thickness'],
         cbar_spacing=p['cbar_spacing'],
+        tight_margins=p['tight_margins'],
         # the layout of 2 panels (a 1-panel map does not use it)
         layout=p['layout'] if two_panels else None,
         # the variable of the second field: the reflectivity (only for data_type='tbze')

@@ -70,6 +70,7 @@ numbers (`--track_text_size`).
 | `--show_pfdiam` | `1` | draw the PF diameter circles on 2 panels (0:no, 1:yes); 0 also takes them out of the legend |
 | `--cbar_thickness` | — | thickness of the colorbars as a fraction of the map width (colorbars at the right of the map) or of the map height (colorbars below it): the same for any layout, a smaller value is a thinner colorbar (default: 0.02 for 2 panels, 0.0143 (1/70) for 1 panel with 2 colorbars, 0.03 for Tb only) |
 | `--cbar_spacing` | — | 1 panel with 2 colorbars: the gap between them as a fraction of the map width (default: 0.0714 (5/70), widened if the text of the first colorbar needs more) |
+| `--tight_margins` | `0` | little white space: the margins and the gap between 2 maps are only as large as the titles and labels need (0:no, 1:yes; not with `--figsize`, set the width with `--figsize_x`) |
 | `--extent_xy` | — | map domain as a rectangle in the coordinates of `--projection` [km], XMIN XMAX YMIN YMAX (not PlateCarree, not with `--extent`; default: the domain of the data) |
 | `--track_halo_text_only` | `0` | the halo is around the track numbers only, not the paths and symbols (0:no, 1:yes) |
 | `--show_idc` | `1` | MCS-IDC run: draw the isolated deep convection (0:no, 1:yes) |
