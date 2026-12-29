@@ -38,7 +38,7 @@ The 20 `config/demo_*.sh` scripts and the registry of `tests/run_demo_tests.py` 
 |---|---|
 | `Analysis/make_mcs_animation.py`, `make_cell_animation.py` (called the plot script as a subprocess) | `visualization/examples/make_mcs_animation.py`, `make_cell_animation_nexrad.py` (the libraries `mcs_animation.py` / `cell_animation.py`; `--set NAME=VALUE`; the cell wrapper of the SCREAM paths was removed: its functions are in the wrapper of conus_tracking and in the options of `plot_cell_tracks.py`); the MCS wrapper defaults to the global Robinson map ([global_mcs_animation.md](global_mcs_animation.md)) |
 | `Analysis/plot_*quicklooks*.sh`, `slurm.submit_mcs_tbze_quicklook.sh`, `tasklist_mcs_tbze_quicklook*.txt`, `make_mcs_quicklook_joblib.py`, `make_gridrad_mcstracks_animation.py` | `visualization/examples/` (batch examples; they call the new scripts; the `${extent}` typo of the shell examples is fixed; no paths, accounts or e-mail of a person: the shell scripts have placeholder paths, `make_mcs_quicklook_slurm_tasks.py` makes the task list and the Slurm script with options, `make_gridrad_mcstracks_animation.py` makes one mp4 per month; the generated `slurm.submit_*.sh` and `tasklist_*.txt` are not kept) |
-| `Analysis/plot_cell_mask_quicklook.py`, `plot_cell_tracking_quicklook.py`, `plot_csapr_tracking_quicklook.py`, `plot_csapr_tracks_demo.py`, `plot_saag_tbpf_mcs_tracks_demo.py` (2023, superseded, referenced nowhere) | `Analysis/ToBeDeleted/` |
+| `Analysis/plot_cell_mask_quicklook.py`, `plot_cell_tracking_quicklook.py`, `plot_csapr_tracking_quicklook.py`, `plot_csapr_tracks_demo.py`, `plot_saag_tbpf_mcs_tracks_demo.py` (2023, superseded, referenced nowhere) | removed (they are in the git history) |
 
 ## What is new
 

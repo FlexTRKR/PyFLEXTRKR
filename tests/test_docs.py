@@ -12,7 +12,7 @@ import pytest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RELEASE_URL = 'https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/'
-SKIP = ('ExtraCode/', 'Analysis/ToBeDeleted/', 'tmp/', 'deleteme/', 'benchmarks/')
+SKIP = ('tmp/', 'deleteme/', 'benchmarks/')
 
 
 def markdown_files():
@@ -69,23 +69,29 @@ def test_relative_links_exist():
 
 
 MERMAID_BLOCK = re.compile(r'```mermaid\n(.*?)```', re.S)
+MAIN_URL = 'https://github.com/FlexTRKR/PyFLEXTRKR/blob/main/'
 MERMAID_HREF = re.compile(r"""href=['"]([^'"]+)['"]""")
 
 
 def test_the_links_inside_mermaid_diagrams_exist():
     """
     The names in a Mermaid diagram that link to a source file (<a href='../pyflextrkr/x.py'> in a node label, as in docs/visualization/structure.md
-    and the flowchart of docs/tbpf_mcs_workflow.md) point to files that exist: a renamed module breaks this test, not the link. Links to https
-    addresses and to anchors are not checked.
+    and the flowchart of docs/tbpf_mcs_workflow.md) point to files that exist: a renamed module breaks this test, not the link. A link to a
+    file of the main branch on GitHub (needed for the diagrams there: a relative link does not work) is checked as a file of this checkout; other https
+    addresses and anchors are not checked.
     """
     bad = []
     for path in markdown_files():
         text = open(os.path.join(REPO, path), encoding='utf-8', errors='ignore').read()
         for block in MERMAID_BLOCK.findall(text):
             for url in MERMAID_HREF.findall(block):
+                # A file of the main branch: the path in the repository; everything else is relative to the markdown file
+                folder = os.path.dirname(path)
+                if url.startswith(MAIN_URL):
+                    url, folder = url[len(MAIN_URL):], ''
                 if re.match(r'(https?:|mailto:|#)', url):
                     continue
-                target = os.path.normpath(os.path.join(REPO, os.path.dirname(path), url.split('#')[0]))
+                target = os.path.normpath(os.path.join(REPO, folder, url.split('#')[0]))
                 if not os.path.exists(target):
                     bad.append(f'{path}: {url}')
     assert not bad, 'links in Mermaid diagrams to files that do not exist:\n' + '\n'.join(bad)
