@@ -162,6 +162,9 @@ def check_config(config):
     # IDC: the steps that know them are the row-based ones
     if config.get("track_idc", False) and stats_format != "rows":
         sys.exit("track_idc: True needs stats_format: rows")
+    # The monthly maps read the row tables: stop now, not after all the tracking steps
+    if config.get("run_monthly_stats", False) and stats_format != "rows":
+        sys.exit("run_monthly_stats: True needs stats_format: rows")
     if definition in DEFINITIONS:
         logger.info(f"Robust MCS definition: {definition}; statistics format: {stats_format}")
 

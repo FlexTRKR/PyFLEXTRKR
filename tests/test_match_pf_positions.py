@@ -113,6 +113,23 @@ def test_the_domain_is_rolled_only_in_a_periodic_direction(tmp_path, kind):
     assert want["pf_npf"][0] == 2 and rolled["pf_npf"][0] == 1
 
 
+@pytest.mark.parametrize("kind", list(MATCH))
+def test_a_cloud_in_the_four_corners_is_one_cloud_with_both_periodic_directions(tmp_path, kind):
+    """The statistics are those of the same cloud in the middle of the domain, and every value stays with its own pixel."""
+    cloud, rain = np.zeros((NY, NX), dtype=bool), np.zeros((NY, NX))
+    # (smaller than half of the domain: the code recognizes a cloud across the edge by a gap of more than half)
+    cloud[11:29, 14:36] = True
+    # Every pixel of the rain area has another rain rate, so that a value at a wrong pixel changes the result
+    rain[12:28, 15:35] = 3.0 + 0.01 * np.arange(16 * 20).reshape(16, 20)
+    core = rain > 4.0
+    moved = [np.roll(field, (NY // 2, NX // 2), axis=(0, 1)) for field in (cloud, rain, core)]
+    middle = run(tmp_path, kind, cloud, rain, core)
+    corners, apart = (run(tmp_path, kind, *moved, pbc_direction=pbc) for pbc in ("both", "none"))
+    assert middle["pf_npf"][0] == corners["pf_npf"][0] == 1 and apart["pf_npf"][0] == 4
+    for name in ("total_rain", "pf_area", "pf_rainrate", "pf_skewness", "pf_majoraxis", "pf_maxrainrate"):
+        np.testing.assert_allclose(corners[name], middle[name], rtol=1e-5, err_msg=name)
+
+
 @pytest.mark.parametrize("area_method", ["fixed", "latlon"])
 def test_rain_volumes_are_rain_rate_times_pixel_area(tmp_path, monkeypatch, area_method):
     """Volumes in m^3/h (1 mm/h on 1 km^2 is 1000 m^3/h) of the cloud and of every PF, for equal and for different pixel areas."""

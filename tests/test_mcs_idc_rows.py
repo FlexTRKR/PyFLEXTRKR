@@ -8,9 +8,10 @@ import xarray as xr
 from pyflextrkr.ft_utilities import time_steps
 from pyflextrkr.identifymcs_tb_rows import fold_tb_fragments, idc_candidates, tb_fragment_links
 from pyflextrkr.mapfeature_func import map_feature
-from pyflextrkr.monthly_stats_driver import CCS_STATS, PF_STATS, accumulate_files, add_results, map_coordinates, stats_level, swath_maps
+from pyflextrkr.monthly_stats_driver import (CCS_STATS, PF_STATS, accumulate_files, add_results, map_coordinates, monthly_stats_driver,
+                                             read_track_statistics, stats_level, swath_maps)
 from pyflextrkr.robustmcs_rows import define_robust_mcs_pf_rows, idc_periods, lifecycle_params, radar_lifecycle, radar_mcs_periods
-from pyflextrkr.rowstats import TableBuilder, read_tables
+from pyflextrkr.rowstats import TableBuilder, read_tables, write_rows
 from synthetic_tbpf import random_pf_stats_file, tb_config
 
 TYPES = {1: "mcs", 2: "idc"}
@@ -90,9 +91,19 @@ def test_time_steps():
     leap = np.array([np.datetime64("2020-02-28T23:00"), np.datetime64("2020-03-01T00:00")]).astype("datetime64[s]").astype(float)
     np.testing.assert_array_equal(time_steps(leap, 1.0), [0, 25])
     np.testing.assert_array_equal(time_steps(leap, 1.0, "noleap"), [0, 1])
-    # Without the times: the index
-    np.testing.assert_array_equal(time_steps([np.nan, 1e9, 2e9], 1.0), [0, 1, 2])
+    # Times before 1970 are negative, and valid
+    np.testing.assert_array_equal(time_steps(-6.3e8 + hour * np.array([0, 1, 4, 5]), 1.0), [0, 1, 4, 5])
     assert len(time_steps([], 1.0)) == 0
+
+
+@pytest.mark.parametrize("times", [
+    [np.nan, 1e9, 2e9], [1e9, 1e9 + 3600, 0.0],                             # not finite, 0
+    [1e9, -9999.0, 1e9 + 3600], [-9999.0, 1e9, 1e9 + 3600],                 # the fill value inside and at the start
+    [1e9, 1e9 + 7200, 1e9 + 3600]])                                        # out of order
+def test_time_steps_without_all_the_times(times):
+    """A track with an unknown time has the index as time step, and there is a warning."""
+    with pytest.warns(RuntimeWarning, match="missing or out of order"):
+        np.testing.assert_array_equal(time_steps(times, 1.0), [0, 1, 2])
 
 
 def test_idc_periods():
@@ -275,8 +286,70 @@ def test_map_coordinates_of_1d_and_2d_grids():
     np.testing.assert_allclose(got[0], lat - 1.0)
     np.testing.assert_array_equal(got[1], lon)
     np.testing.assert_array_equal(got[2]["longitude"][1], lon2d)
+    # The pixel files have 1D lat and lon next to the 2D latitude and longitude: a regular grid needs no 2D ones, a grid like that of WRF does
+    dims = ("lat", "lon")
+    regular = xr.Dataset({"latitude": (dims, lat2d), "longitude": (dims, lon2d)}, coords={"lat": lat, "lon": lon})
+    assert map_coordinates(regular)[2] == {}
+    curved = lat2d + 0.01 * lon2d
+    got = map_coordinates(xr.Dataset({"latitude": (dims, curved), "longitude": (dims, lon2d)}, coords={"lat": curved[:, 0], "lon": lon}))
+    np.testing.assert_array_equal(got[0], curved[:, 0])
+    np.testing.assert_array_equal(got[2]["latitude"][1], curved)
     # Statistics of the cloud shield are not in the group of the PF
     assert {"total_volrain", "total_heavyvolrain", "rainrate_heavyrain"} <= set(CCS_STATS) and not set(CCS_STATS) & set(PF_STATS)
+
+
+def test_monthly_step_from_the_tables_to_the_file(tmp_path):
+    """monthly_stats_driver: the statistics are read from the row tables, and the map file of a grid like that of WRF is right."""
+    ny, nx, hour = 6, 8, 3600.0
+    start = float(np.datetime64("2020-07-01T00:00", "s").astype(int))
+    config = {"stats_outpath": f"{tmp_path}/", "mcsfinal_filebase": "mcs_tracks_final_", "startdate": "20200701.0000", "enddate": "20200701.0200",
+              "start_basetime": start, "end_basetime": start + 2 * hour, "pixeltracking_outpath": f"{tmp_path}/", "datatimeresolution": 1.0,
+              "track_idc": True, "match_pixel_dt_thresh": 60.0, "run_parallel": 0}
+    # Track 1: an MCS of 3 hours (MCS status from the second hour); track 2: an IDC of 2 hours that split from another track
+    builder = TableBuilder(np.array([3, 2]), 3, global_attrs={"time_resolution_hour": 1.0})
+    builder.add_track_var("track_duration", np.array([3, 2]))
+    builder.add_track_var("track_type", np.array([1, 2], dtype=np.int16))
+    builder.add_track_var("start_split_cloudnumber", np.array([np.nan, 5.0]))
+    columns = {"base_time": start + hour * np.array([0, 1, 2, 1, 2]), "ccs_area": [100, 200, 300, 10, 20], "total_volrain": np.ones(5),
+               "pf_mcsstatus": [0, 1, 1, 0, 0], "movement_speed": [np.nan, 10, 20, np.nan, 5],
+               "movement_distance": [np.nan, 50, 50, np.nan, 10], "movement_distance_x": [np.nan, 30, -40, np.nan, 10],
+               "movement_distance_y": [np.nan, 40, 30, np.nan, 0]}
+    for name, values in columns.items():
+        builder.add_entry_var(name, np.asarray(values, dtype=float), fill=np.nan)
+    builder.add_entry3d_var("pf_area", np.stack([np.arange(5.0), np.zeros(5)], axis=1), "nmaxpf", fill=np.nan)
+    write_rows(builder.build(), f"{tmp_path}/mcs_tracks_final_20200701.0000_20200701.0200.rows")
+    tracks, entries = read_track_statistics(config)
+    assert tracks["type"].tolist() == [1, 2] and tracks["lifetime"].tolist() == [3, 2] and tracks["from_split"].tolist() == [False, True]
+    assert entries["track"].tolist() == [0, 0, 0, 1, 1]
+    assert np.flatnonzero(entries["first"]).tolist() == [0, 3] and np.flatnonzero(entries["genesis"]).tolist() == [1]
+    np.testing.assert_allclose(entries["uspeed"], [np.nan, 6, -16, np.nan, 5])
+    np.testing.assert_allclose(entries["vspeed"], [np.nan, 8, 12, np.nan, 0])
+    # The pixel files: the MCS in rows 0-1 and the IDC in row 4, the PF in columns 0-3, on a grid whose latitude changes along a row
+    lon2d, lat2d = np.meshgrid(np.linspace(-100, -97, nx), np.linspace(30, 32, ny))
+    lat2d = lat2d + 0.01 * lon2d
+    dims = ("time", "lat", "lon")
+    for i in range(3):
+        cloud = np.zeros((1, ny, nx), dtype=np.int32)
+        cloud[0, :2] = 1
+        cloud[0, 4] = 2 if i > 0 else 0
+        pf = np.where(np.arange(nx) < 4, cloud, 0)
+        ds = xr.Dataset({"cloudtracknumber": (dims, cloud), "pcptracknumber": (dims, pf), "tb": (dims, np.full(cloud.shape, 220.0)),
+                         "precipitation": (dims, np.where(pf > 0, 2.0, 0.0), {"units": "mm h-1"}),
+                         "latitude": (("lat", "lon"), lat2d), "longitude": (("lat", "lon"), lon2d)}, coords={"lat": lat2d[:, 0], "lon": lon2d[0]})
+        ds.to_netcdf(f"{tmp_path}/mcstrack_20200701_{i:02d}0000.nc")
+    outfile, = monthly_stats_driver(config)
+    with xr.open_dataset(outfile) as out:
+        np.testing.assert_allclose(out["latitude"], lat2d)
+        np.testing.assert_allclose(out["longitude"], lon2d)
+        got = {name: np.squeeze(out[name].values) for name in out.data_vars}
+    # The MCS has 3 hours of 2 mm/h, the IDC 2 hours; the areas are the means over the hours
+    assert got["mcs_precipitation"][0, 0] == 6 and got["idc_precipitation"][4, 0] == 4 and got["mcs_precipitation"].sum() == 6 * 8
+    assert got["mcs_ccs_area_mean"][1, 7] == 200 and got["idc_ccs_area_mean"][4, 7] == 15
+    assert got["mcs_number_ccs"].sum() == 2 * nx and got["idc_number_pf"].sum() == 4
+    assert got["mcs_lifetime_mean"][0, 0] == 3 and got["idc_lifetime_mean"][4, 0] == 2
+    # A track that split from another one has no initiation; the speed is the mean over the hours that have one
+    assert got["mcs_initiation_ccs"][0, 0] == 1 and got["idc_initiation_ccs"].sum() == 0 and got["mcs_genesis_ccs"][0, 0] == 1
+    assert got["mcs_speed_mean"][0, 0] == 15
 
 
 @pytest.mark.parametrize("with_type", [True, False])

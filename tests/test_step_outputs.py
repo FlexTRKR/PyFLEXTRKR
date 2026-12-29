@@ -88,8 +88,8 @@ def test_idfeature_counts_cloudid_files_against_inputs(run):
     assert so.check_step_outputs("idfeature", config)[0]
     os.remove(f"{config['tracking_outpath']}{info['names'][5]}")
     ok_strict, message = so.check_step_outputs("idfeature", config, strict=True)
-    ok_after, _ = so.check_step_outputs("idfeature", config, strict=False)
-    assert not ok_strict and ok_after and "11 cloudid files for 12 input files" in message
+    ok_after, _ = so.check_step_outputs("idfeature", config, strict=False)       # 1 of 12 is more than the 5 % that may be lost
+    assert not ok_strict and not ok_after and "11 cloudid files for 12 input files" in message
 
 
 def test_tracksingle_finds_a_missing_track_file(run):
@@ -292,7 +292,7 @@ def test_idfeature_manifest_counts_the_frames_skipped_by_miss_thresh(run):
     # a file that is missing without having been skipped is still found
     os.remove(f"{config['tracking_outpath']}{names[6]}")
     assert not so.check_step_outputs("idfeature", config, strict=True)[0]
-    assert so.check_step_outputs("idfeature", config, strict=False)[0]
+    assert not so.check_step_outputs("idfeature", config, strict=False)[0]
 
 
 def test_a_period_without_features_passes_with_a_warning_and_skips_the_later_steps(tmp_path, caplog):
@@ -395,7 +395,7 @@ def test_tbpf_checks_of_the_dense_statistics_files(run):
     assert not ok and message == "0 of 6 entries (0.0 %) have PF statistics"
     matched = np.array([[1.0, 0.0], [np.nan, 2.0], [3.0, np.nan]])
     _write_nc(pf, dims, dict(unmatched, total_rain=(tt, matched)))
-    assert so.check_step_outputs("matchpf", config) == (True, "4 of 6 entries (66.7 %) have PF statistics")
+    assert so.check_step_outputs("matchpf", config) == (False, "4 of 6 entries (66.7 %) have PF statistics")
     # robustmcs
     robust = _stats_path(config, "mcs_tracks_robust_")
     assert "does not exist" in so.check_step_outputs("robustmcs", config)[1]
@@ -427,7 +427,7 @@ def test_tbpf_checks_of_the_row_folders(run):
     assert not ok and message == "0 of 6 entries (0.0 %) have PF statistics"
     _write_rows_tables(pf, {"track_duration": [2, 2, 2]}, {"total_rain": [1.0, 0, np.nan, 2, 3, np.nan], "pf_npf": np.zeros(6)},
                        entries3d={"pf_area": pf3})
-    assert so.check_step_outputs("matchpf", config) == (True, "4 of 6 entries (66.7 %) have PF statistics")
+    assert so.check_step_outputs("matchpf", config) == (False, "4 of 6 entries (66.7 %) have PF statistics")
     _write_rows_tables(pf, {"track_duration": [2, 2, 2]}, {"total_rain": np.ones(6), "pf_npf": np.zeros(6)})
     assert "variables ['pf_area'] are missing" in so.check_step_outputs("matchpf", config)[1]
     # robustmcs
@@ -482,14 +482,17 @@ def test_idfeature_driver_writes_the_manifest_for_tbpf_so_that_a_skipped_frame_d
 
 
 def test_a_step_that_lost_much_of_its_work_does_not_pass(run, caplog):
-    """After the step: a small gap is a warning, fewer than half of the outputs an error."""
+    """After the step: a small gap is a warning, more than 5 % of lost outputs an error."""
     info, config, _ = run
+    assert so._enough(1000, 1000, "files") and so._enough(995, 1000, "files") and not caplog.text
+    assert so._enough(95, 100, "files") and "only 95 of 100 (95.0 %)" in caplog.text
+    assert not so._enough(94, 100, "files") and not so._enough(0, 0, "files")
+    # One of 12 cloudid files is lost: an error; the same frame skipped on purpose (in the manifest): complete
     os.remove(f"{config['tracking_outpath']}{info['names'][5]}")
-    assert so.check_step_outputs("idfeature", config, strict=False)[0] and "only 11 of 12 (91.7 %)" in caplog.text
-    for name in [info["names"][i] for i in range(6, 12)]:
-        os.remove(f"{config['tracking_outpath']}{name}")
     ok, message = so.check_step_outputs("idfeature", config, strict=False)
-    assert not ok and "5 cloudid files for 12 input files" in message
+    assert not ok and "11 cloudid files for 12 input files" in message
+    so.write_idfeature_manifest(config, 12, ["file"] * 11 + [None])
+    assert so.check_step_outputs("idfeature", config, strict=False)[0]
     # The same for the entries of the tracks that matchpf found in the cloudid files
     config = _tbpf(config, stats_format="rows")
     os.makedirs(config["stats_outpath"], exist_ok=True)

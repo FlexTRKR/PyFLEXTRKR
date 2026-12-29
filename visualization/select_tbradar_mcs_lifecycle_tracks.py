@@ -23,7 +23,7 @@ import numpy as np
 import pandas as pd
 import pyarrow.parquet as pq
 
-from plot_tbradar_mcs_lifecycle import run_paths
+from plot_tbradar_mcs_lifecycle import run_paths, run_settings
 
 
 def stage_sequence(stage):
@@ -64,7 +64,8 @@ def read_run(config):
     mcs["stages"] = [sequences.get(tr - 1, []) for tr in mcs["track"]]
     mcs["run"] = paths["name"].replace(" ", "/")
     mcs["config"] = config
-    mcs["lifetime_hr"] = mcs["track_duration"].astype(float)
+    # track_duration is the number of time steps
+    mcs["lifetime_hr"] = mcs["track_duration"].astype(float) * run_settings(paths["final"])["time_res"]
     return mcs
 
 

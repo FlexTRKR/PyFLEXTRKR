@@ -7,7 +7,7 @@ from the mature stage (--fade, see snapshot_alphas); a dot in the color of the l
 to the last position. Right: the series of the track, shaded by lifecycle stage (lifecycle_stage of the final statistics, robust step):
 
     (b) stratiform area (left axis) and convective area (right axis): the staging inputs, summed over the PFs; dashed: the stratiform floor
-        of the mature stage (the median of the track's positive stratiform areas)
+        of the mature stage (the median, or the mean, of the track's positive stratiform areas)
     (c) convective size: the major axis of the largest convective core (the line of the staging; dotted: its threshold) and of the largest PF;
         the double arrow is the time from the first sample to the first mature stage
     (d) maximum 20 and 40 dBZ echo-top heights of the convection of the largest PF
@@ -27,6 +27,7 @@ Usage:
 Author: Zhe Feng | zhe.feng@pnnl.gov
 """
 import argparse
+import json
 import os
 from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime, timezone
@@ -151,6 +152,25 @@ def run_paths(config_file):
     return {"final": f"{root}/{config['stats_path_name']}/{config['mcsfinal_filebase']}{dates}.rows",
             "pixel_dir": f"{root}/{config['pixel_path_name']}/{dates}/", "pixel_base": config["pixeltracking_filebase"],
             "name": " ".join(root.split("/")[-2:])}
+
+
+def run_settings(final):
+    """
+    The settings of the lifecycle stages and the time step of a run, from the metadata of its final row tables.
+
+    Args:
+        final: string
+            Folder of the final row tables (mcs_tracks_final_<dates>.rows).
+
+    Returns:
+        settings: dictionary
+            line_thresh: shortest convective line [km]; sf_stat: 'median' or 'mean', the stratiform floor of the mature stage;
+            time_res: time step [hours]. Tables without a value (older runs): 100 km, 'median', 1 hour.
+    """
+    with open(f"{final}/meta.json") as f:
+        attrs = json.load(f)["global_attrs"]
+    return {"line_thresh": float(attrs.get("mcs_lifecycle_line_thresh_km", 100.0)), "sf_stat": attrs.get("mcs_lifecycle_sf_stat", "median"),
+            "time_res": float(attrs.get("time_resolution_hour", 1.0))}
 
 
 def read_track(final, track):
@@ -470,6 +490,8 @@ def plot_track(paths, track, outdir, nframes=8, margin=1.0, ms_min_jump=10000.0,
             The PNG file.
     """
     t = read_track(paths["final"], track)
+    settings = run_settings(paths["final"])
+    line_thresh = settings["line_thresh"]
     files = pixel_files(paths, t["time"])
     h = t["hours"]
     events = ms_events(t["total_area"], t["merge_area"], t["split_area"], h, ms_min_jump)
@@ -490,7 +512,7 @@ def plot_track(paths, track, outdir, nframes=8, margin=1.0, ms_min_jump=10000.0,
     ax.plot(h, t["strat_area"] / 1e3, color="#2e7d32", lw=2.2, marker="o", ms=4, label="Stratiform area", zorder=5)
     positive = t["strat_area"][t["strat_area"] > 0]
     if positive.size:
-        floor = np.median(positive) / 1e3
+        floor = (np.mean if settings["sf_stat"] == "mean" else np.median)(positive) / 1e3
         ax.axhline(floor, color="#2e7d32", ls="--", lw=1.4, zorder=4)
         ax.text(h[-1], floor, f"mature: strat >= {floor:.1f}", ha="right", va="bottom", color="#2e7d32", fontsize=11, zorder=6,
                 bbox=dict(facecolor="white", edgecolor="none", alpha=0.75, pad=1.0))
@@ -508,10 +530,10 @@ def plot_track(paths, track, outdir, nframes=8, margin=1.0, ms_min_jump=10000.0,
     shade_stages(ax, t)
     ax.plot(h, t["core_major"], color="#00897b", lw=2.2, marker="o", ms=4, label="Largest convective core major axis (staging line)", zorder=5)
     ax.plot(h, t["pf_major"], color="#1a237e", lw=1.6, ls="--", label="Largest PF major axis", zorder=5)
-    ax.axhline(100, color="#00897b", ls=":", lw=1.6)
-    top = 1.45 * max(np.nanmax(np.r_[t["core_major"], t["pf_major"], 100.0]), 1.0)
+    ax.axhline(line_thresh, color="#00897b", ls=":", lw=1.6)
+    top = 1.45 * max(np.nanmax(np.r_[t["core_major"], t["pf_major"], line_thresh]), 1.0)
     ax.set_ylim(0, top)
-    ax.text(h[0], 100, "  line >= 100 km", va="bottom", color="#00897b", fontsize=11)
+    ax.text(h[0], line_thresh, f"  line >= {line_thresh:g} km", va="bottom", color="#00897b", fontsize=11)
     if np.isfinite(t["t_mature"]) and t["t_mature"] > 0:
         color = "#2e7d32" if t["upscale"] & 8 else "#c62828"
         ax.annotate("", xy=(t["t_mature"], 0.9 * top), xytext=(0, 0.9 * top), arrowprops=dict(arrowstyle="<->", color=color, lw=2.0), zorder=6)

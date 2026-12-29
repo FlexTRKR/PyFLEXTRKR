@@ -416,17 +416,24 @@ def map_coordinates(ds):
 
     Args:
         ds: Xarray Dataset
-            Pixel-level file with lat and lon.
+            Pixel-level file with lat and lon, 1D or 2D. The files of idfeature and mapfeature have 1D lat and lon (the first column and
+            row of the grid) and the 2D latitude and longitude.
 
     Returns:
         lat, lon: arrays [y], [x]
             Coordinates of the dimensions: for 2D coordinates those of the first column and row (as in the pixel files of idfeature).
         coords_2d: dictionary
-            The 2D coordinates as latitude and longitude for the output Dataset; empty for 1D coordinates.
+            The 2D coordinates as latitude and longitude for the output Dataset; empty for a regular
+            grid, where the 1D coordinates say everything.
     """
     lat, lon = np.squeeze(ds["lat"].values), np.squeeze(ds["lon"].values)
     if lat.ndim == 1:
-        return lat, lon, {}
+        if "latitude" not in ds or "longitude" not in ds:
+            return lat, lon, {}
+        # The 2D coordinates of the same grid: not needed if every row has one latitude and every column one longitude
+        lat, lon = np.squeeze(ds["latitude"].values), np.squeeze(ds["longitude"].values)
+        if lat.ndim != 2 or (np.allclose(lat, lat[:, :1], rtol=0, atol=1e-4) and np.allclose(lon, lon[:1, :], rtol=0, atol=1e-4)):
+            return np.squeeze(ds["lat"].values), np.squeeze(ds["lon"].values), {}
     return lat[:, 0], lon[0, :], {"latitude": (("lat", "lon"), lat, {"long_name": "Latitude", "units": "degrees_north"}),
                                   "longitude": (("lat", "lon"), lon, {"long_name": "Longitude", "units": "degrees_east"})}
 

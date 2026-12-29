@@ -58,6 +58,8 @@ def test_the_radar_definition_runs_with_dense_statistics():
         config.pop(key, None)
     unified.check_config(config)
     assert "track_idc: True needs stats_format: rows" in _exit_message(dict(config, track_idc=True))
+    # The monthly maps read the row tables
+    assert "run_monthly_stats: True needs stats_format: rows" in _exit_message(dict(config, run_monthly_stats=True))
 
 
 @pytest.mark.parametrize("value", [None, "saag", "MCSMIP"])

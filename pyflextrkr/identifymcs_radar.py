@@ -386,6 +386,8 @@ def fold_coexisting_fragments(parent_idx, link_type, is_fragment, valid_times, s
                 parent_idx[i], link_type[i], is_fragment[i] = -1, '', False
                 n_released += 1
 
+    # A candidate that is not resolved is the anchor of a circle of links: it is kept as a track too, so it counts as released
+    n_released += int(np.count_nonzero(is_fragment & ~is_fragment_resolved))
     # Only resolved fragments keep a link (also covers a cycle-breaking anchor,
     # which resolve_fragment_roots forces to be a kept track)
     parent_idx[~is_fragment_resolved] = -1
@@ -423,7 +425,7 @@ def release_noncoexisting_fragments(
         link_type: 1D np.array(str), '' for every track that is not a fragment.
         root_idx: 1D np.array(int), from resolve_fragment_roots (final).
         is_fragment_resolved: 1D bool np.array, final fragment flags.
-        n_released: int, number of candidate fragments kept as standalone tracks.
+        n_released: int, number of candidate fragments kept as standalone tracks (also those that end a circle of links).
     """
     @functools.lru_cache(maxsize=None)
     def valid_times(i):

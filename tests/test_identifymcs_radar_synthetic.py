@@ -573,7 +573,7 @@ class TestReleaseNoncoexistingFragments:
         # A <-> B with identical times: one becomes the anchor and must not keep a link to itself
         bt = [[100, 200], [100, 200]]
         parent, link, root, resolved, n_rel = self._run([1, 0], bt)
-        assert n_rel == 0
+        assert n_rel == 1            # the anchor is a candidate that stays a track
         assert resolved.sum() == 1
         anchor = int(np.where(~resolved)[0][0])
         assert parent[anchor] == -1 and link[anchor] == ''

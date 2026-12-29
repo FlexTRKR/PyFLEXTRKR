@@ -1,5 +1,5 @@
 import numpy as np
-import os, fnmatch, sys, glob, socket, uuid
+import os, fnmatch, sys, glob, socket, uuid, warnings
 import datetime, calendar, time, cftime
 from pytz import utc
 import yaml
@@ -680,10 +680,17 @@ def time_steps(basetime, time_resolution, calendar="standard"):
 
     Returns:
         steps: int array [nsamples]
-            0 for the first sample. 0, 1, 2, ... if no data are missing, and also if a time is not known (0 or not finite).
+            0 for the first sample. 0, 1, 2, ... if no data are missing, and also (with a warning) if a time is not known: not finite,
+            a fill value (0 or -9999), or earlier than the one before it. Other negative times are valid: they are before 1970.
     """
     basetime = np.asarray(basetime, dtype=float)
-    if len(basetime) < 2 or not np.all(np.isfinite(basetime) & (basetime != 0)):
+    if len(basetime) < 2:
+        return np.arange(len(basetime))
+    # Without all the times the gaps are not known: the index is the step
+    known = np.isfinite(basetime) & (basetime != 0) & (basetime != -9999)
+    if not known.all() or np.any(np.diff(basetime) < 0):
+        warnings.warn("time_steps: a track has a base time that is missing or out of order, its data gaps are not taken into account",
+                      RuntimeWarning, stacklevel=2)
         return np.arange(len(basetime))
     step = np.rint(elapsed_seconds(basetime[1:], basetime[:-1], calendar) / 3600.0 / time_resolution).astype(np.int64)
     return np.concatenate([[0], np.cumsum(np.maximum(step, 1))])

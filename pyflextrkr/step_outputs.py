@@ -313,13 +313,15 @@ def trackstats_ntracks(config):
 EMPTY_NOTE = "no tracks: none of the cloudid files of the period has a feature"
 
 
-# After a step that ran: a smaller fraction of its outputs than this is an error, and anything less than nearly all is a warning
-MIN_FRACTION, WARN_FRACTION = 0.5, 0.995
+# After a step that ran: a smaller fraction of its outputs than this is an error, and anything less than nearly all is a warning.
+# Frames that were skipped on purpose (miss_thresh, idclouds_hourly) count as done, so what is missing was lost
+MIN_FRACTION, WARN_FRACTION = 0.95, 0.995
 
 
 def _enough(n_ok, n_all, what):
     """
-    Did a step that just ran make enough of its outputs? Single gaps in the input are normal, a step that lost most of its work is not.
+    Did a step that just ran make enough of its outputs? A single file that cannot be read is
+    tolerated in a long run, a step that lost more of its work is not.
 
     Args:
         n_ok, n_all: int
@@ -340,7 +342,7 @@ def _enough(n_ok, n_all, what):
 def _check_idfeature(config, strict):
     """
     The cloudid files of idfeature: one per input file of the period (frames skipped by miss_thresh, which the manifest
-    counts, excepted) when strict, at least one otherwise.
+    counts, excepted) when strict, at least MIN_FRACTION of them otherwise.
 
     Args:
         config: dictionary
@@ -365,7 +367,7 @@ def _check_idfeature(config, strict):
     message = f"{len(files)} cloudid files for {n_input} input files" + (f" ({skipped} frames skipped by miss_thresh)" if skipped else "")
     if strict:
         return len(files) + skipped == n_input and n_input > 0, message
-    # Inputs that cannot be read (or have no feature file) leave gaps, which the step logs: a warning, and an error if most are missing
+    # Inputs that cannot be read (or have no feature file) leave gaps, which the step logs: a warning, and an error below MIN_FRACTION
     return len(files) > 0 and _enough(len(files) + skipped, n_input, "input files with a cloudid file"), message
 
 
