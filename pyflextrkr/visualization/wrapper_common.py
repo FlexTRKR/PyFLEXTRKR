@@ -1,7 +1,7 @@
 """
 What the libraries of the animation wrappers (mcs_animation.py, cell_animation.py) share: the parameters of a wrapper script (the
 variables at the top of the file) with `--set NAME=VALUE` on the command line, and the default folder of the PNG files and the
-animation: the quicklooks_trackpaths/ folder of the tracking run, next to the tracking output, as in the demo scripts (config/demo_*.sh).
+animation: the quicklooks_trackpaths/ folder of the tracking run, next to the tracking output, as in the demo scripts (demos/demo_*.sh).
 
 Called by: mcs_animation, cell_animation. Calls: ft_utilities.load_config (reads the config file, makes no folders).
 """
@@ -22,7 +22,16 @@ def to_plain(value):
 
 #-----------------------------------------------------------------------
 def parameters_of(namespace):
-    """The parameters of a wrapper script: its variables (not the names with a leading underscore, functions and modules)."""
+    """
+    The parameters of a wrapper script: its variables (not the names with a leading underscore, functions and modules).
+
+    Args:
+        namespace: dictionary
+            Variables of the script, globals().
+
+    Returns:
+        params: dictionary
+    """
     return {k: v for k, v in namespace.items() if not k.startswith('_') and not callable(v) and not inspect.ismodule(v)}
 
 #-----------------------------------------------------------------------
@@ -59,6 +68,13 @@ def default_output_folder(config_file):
     """
     The folder for the PNG files and the animation when the wrapper gives none: {root_path}/quicklooks_trackpaths/ of the tracking
     config file, the folder that the demo scripts use (quicklook_dir = dir_demo/quicklooks_trackpaths/). It is not made here.
+
+    Args:
+        config_file: string
+            Config file of the tracking run.
+
+    Returns:
+        folder: string
     """
     config = load_config(config_file, make_dirs=False)
     return config['root_path'].rstrip('/') + '/quicklooks_trackpaths/'

@@ -159,6 +159,8 @@ def write_zarr(ds, out_zarr, client=None, logger=None, chunksize_time=24, chunks
             Time chunk size (default: 24)
         chunksize_cell: int, optional
             Cell chunk size. If None, calculated from HEALPix nside
+        zarr_format: int
+            Zarr format version (default 3).
             
     Returns:
         None
@@ -288,6 +290,8 @@ def write_zarr_simple(ds, out_zarr, logger=None, zarr_format=3):
             Output Zarr store path
         logger: logging.Logger, optional
             Logger for status messages
+        zarr_format: int
+            Zarr format version (default 3).
             
     Returns:
         None

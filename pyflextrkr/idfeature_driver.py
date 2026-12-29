@@ -1,3 +1,6 @@
+"""
+Step 1: find the input data and run the feature identification of the feature type of the config, in parallel.
+"""
 import os
 import sys
 import glob
@@ -368,6 +371,13 @@ def _get_dask_batch_size(config):
 
     Either an explicit 'dask_batch_size', or
     (total worker threads) * 'dask_batch_multiplier' (default 64).
+
+    Args:
+        config: dictionary
+            Dictionary containing config parameters.
+
+    Returns:
+        batch_size: int
     """
     dask_batch_size = config.get("dask_batch_size", None)
     if dask_batch_size is not None:

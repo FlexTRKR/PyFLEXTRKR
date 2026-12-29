@@ -1,3 +1,6 @@
+"""
+Step 9 of MCS tracking: movement of the tracked features by cross-correlation between two times.
+"""
 from __future__ import division, print_function
 import sys
 import os
@@ -437,6 +440,8 @@ def get_pixel_size_of_clouds(
     Args:
         dataset: Dataset
             netcdf Dataset
+        ntracks: int
+            Largest track number of the file.
         tracknumber: string
             variable that contains pixel level values.
 

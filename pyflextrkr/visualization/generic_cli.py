@@ -36,12 +36,34 @@ from pyflextrkr.visualization import generic_map
 
 #-----------------------------------------------------------------------
 def _range(values):
-    """Array of the 3 numbers vmin vmax step (vmax is included, as np.arange(vmin, vmax + step/2, step))."""
+    """
+    Array of the 3 numbers vmin vmax step (vmax is included, as np.arange(vmin, vmax + step/2, step)).
+
+    Args:
+        values: list of 3 floats
+            vmin, vmax and step.
+
+    Returns:
+        levels: np.ndarray
+    """
     vmin, vmax, step = values
     return np.arange(vmin, vmax + step / 2., step)
 
 #-----------------------------------------------------------------------
 def parse_cmd_args(argv=None, legacy_name=None):
+    """
+    Define and read the command-line arguments of plot_generic_tracks.py.
+
+    Args:
+        argv: list of strings
+            Command-line arguments (default: None = sys.argv[1:]).
+        legacy_name: string
+            Name of the old script that calls this function; its defaults are then used (default: None).
+
+    Returns:
+        args_dict: dictionary
+            Settings from the command line.
+    """
     # Define and retrieve the command-line arguments...
     parser = argparse.ArgumentParser(
         description="Plot tracks on input data snapshots."

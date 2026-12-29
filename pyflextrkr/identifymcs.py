@@ -1,3 +1,6 @@
+"""
+Step 5 of MCS tracking: identify MCS candidates from the area and duration of the cold cloud features (dense statistics).
+"""
 import numpy as np
 import time
 import os

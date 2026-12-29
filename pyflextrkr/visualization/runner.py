@@ -23,7 +23,23 @@ def _worker_setup():
 
 #-----------------------------------------------------------------------
 def _work(work_fn, datafile, shared, ifile):
-    """One task: work_fn for one file with the information that was sent to the worker once."""
+    """
+    One task: work_fn for one file with the information that was sent to the worker once.
+
+    Args:
+        work_fn: function
+            Plot function of the map family.
+        datafile: string
+            Pixel-level file.
+        shared: dictionary
+            track_dict, map_info, plot_info and config.
+        ifile: int
+            Number of the file.
+
+    Returns:
+        result: any
+            What work_fn returns.
+    """
     return work_fn(datafile, shared['track_dict'], shared['map_info'], shared['plot_info'], shared['config'], ifile)
 
 #-----------------------------------------------------------------------

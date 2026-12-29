@@ -1,3 +1,6 @@
+"""
+Step 6 of MCS tracking: match precipitation features to the MCS tracks, in parallel.
+"""
 import numpy as np
 import os
 import sys

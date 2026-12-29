@@ -1,3 +1,6 @@
+"""
+Map the track numbers to the pixels of one file.
+"""
 import numpy as np
 import time
 import os

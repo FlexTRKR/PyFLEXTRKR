@@ -1,3 +1,6 @@
+"""
+Smooth and regrid reflectivity of LASSO simulations to a coarser grid.
+"""
 import glob
 import os
 import sys
@@ -137,6 +140,8 @@ def regrid_file(in_filename, in_basename, out_dir, out_basename, config):
     Args:
         in_filename: string
             Input file name.
+        in_basename: string
+            Input file basename.
         out_dir: string
             Output directory name.
         out_basename: string

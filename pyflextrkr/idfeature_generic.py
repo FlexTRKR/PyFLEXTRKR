@@ -1,3 +1,6 @@
+"""
+Step 1 for generic features: identify features in any 2D variable.
+"""
 import os
 import sys
 import numpy as np

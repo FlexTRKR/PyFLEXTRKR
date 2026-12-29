@@ -1,3 +1,6 @@
+"""
+Calculate brightness temperature and rain rate from WRF output files.
+"""
 import numpy as np
 import time
 import os, sys, glob

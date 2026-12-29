@@ -145,6 +145,23 @@ def smooth_trajectory(longitudes, latitudes, max_speed_kmh=100, time_step_h=1):
             Tuple of arrays (longitudes, latitudes) with outliers removed and NaN values interpolated.
     """
     def apply_variant(lons, lats):
+        """
+        Remove the points of a trajectory that need a speed above max_speed_kmh.
+
+        Args:
+            lons: np.ndarray
+                Longitudes [degree].
+            lats: np.ndarray
+                Latitudes [degree].
+
+        Returns:
+            lons, lats: np.ndarray
+                Trajectory with the removed points as NaN.
+            first_removed: bool
+                True if the first point was removed.
+            nan_count: int
+                Number of NaN values in lons and lats together.
+        """
         # Remove points that exceed maximum speed threshold
         lons, lats = remove_outliers_stepwise(lons, lats, max_speed_kmh, time_step_h)
         # Check if the first point was removed (became NaN)

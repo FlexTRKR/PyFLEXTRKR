@@ -198,6 +198,10 @@ def map_paths(settings):
     """
     The weights files that the variables need.
 
+    Args:
+        settings: dictionary
+            Settings of the remap step.
+
     Returns:
         maps: dictionary
             {method: path}, in the order of the variables.

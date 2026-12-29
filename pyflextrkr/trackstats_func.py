@@ -1,3 +1,6 @@
+"""
+Feature statistics of one file, and the attributes of the track statistics variables.
+"""
 import numpy as np
 from netCDF4 import chartostring
 import xarray as xr

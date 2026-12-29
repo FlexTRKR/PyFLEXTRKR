@@ -12,18 +12,17 @@ def concat_cmaps(cmaps_list, ratios, discrete=256, trim_left=0.0, trim_right=0.0
     """
     Concatenate multiple colormaps with optional trimming.
 
-    Parameters:
-    -----------
-    cmaps_list : list
-        List of colormaps to concatenate
-    ratios : list
-        List of ratios for each colormap (should sum to 1.0)
-    discrete : int
-        Total number of discrete colors in the output
-    trim_left : float
-        Fraction to trim from the left (start) of each colormap (0.0 to 1.0)
-    trim_right : float
-        Fraction to trim from the right (end) of each colormap (0.0 to 1.0)
+    Args:
+        cmaps_list : list
+            List of colormaps to concatenate
+        ratios : list
+            List of ratios for each colormap (should sum to 1.0)
+        discrete : int
+            Total number of discrete colors in the output
+        trim_left : float
+            Fraction to trim from the left (start) of each colormap (0.0 to 1.0)
+        trim_right : float
+            Fraction to trim from the right (end) of each colormap (0.0 to 1.0)
     """
     total_colors = discrete
     all_colors = []
@@ -45,6 +44,19 @@ def concat_cmaps(cmaps_list, ratios, discrete=256, trim_left=0.0, trim_right=0.0
 def truncate_colormap(cmap, minval=0.0, maxval=1.0, n=256):
     """
     Truncate colormap.
+
+    Args:
+        cmap: matplotlib Colormap
+            Colormap to cut.
+        minval: float
+            Start of the part to keep, 0-1 (default 0).
+        maxval: float
+            End of the part to keep, 0-1 (default 1).
+        n: int
+            Number of colors (default 256).
+
+    Returns:
+        new_cmap: matplotlib Colormap
     """
     new_cmap = mpl.colors.LinearSegmentedColormap.from_list(
         'trunc({n},{a:.2f},{b:.2f})'.format(n=cmap.name, a=minval, b=maxval),

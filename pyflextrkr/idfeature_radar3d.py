@@ -1,3 +1,6 @@
+"""
+Step 1 for radar features: identify convective and stratiform features in 3D radar reflectivity.
+"""
 import logging
 import numpy as np
 import xarray as xr

@@ -1,3 +1,6 @@
+"""
+Step 2: link the features of all pairs of consecutive times, in parallel.
+"""
 import sys
 import logging
 import dask

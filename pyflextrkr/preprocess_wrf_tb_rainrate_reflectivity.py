@@ -1,3 +1,6 @@
+"""
+Calculate brightness temperature, rain rate, reflectivity and melting level height from WRF output files.
+"""
 import numpy as np
 import time
 import os, sys, glob
@@ -81,6 +84,8 @@ def calc_rainrate_tb_ze(filepairnames, outdir, inbasename, outbasename, config):
             A list of filenames in pair
         outdir: string
             Output file directory
+        inbasename: string
+            Input file basename.
         outbasename: string
             Output file basename
         config: dictionary

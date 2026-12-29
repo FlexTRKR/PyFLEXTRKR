@@ -1,3 +1,6 @@
+"""
+Convert the pixel-level feature masks from netCDF files to a Zarr store.
+"""
 import xarray as xr
 import os
 import glob

@@ -598,6 +598,16 @@ def classify_track_class(feature_class, fillval=-9999):
     valid code is the most-organized class observed). A non-MCS track is
     therefore stratiform when no step has a convective cell, single-cell when
     no step has two or more, multi-cell when any step has two or more.
+
+    Args:
+        feature_class: np.ndarray
+            Class code of the track at each time.
+        fillval: int
+            Value of the times without a class (default -9999).
+
+    Returns:
+        track_class: int
+            Class code of the track; fillval if no time has a class.
     """
     valid = feature_class[feature_class != fillval]
     if len(valid) == 0:

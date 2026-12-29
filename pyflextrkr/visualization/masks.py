@@ -54,6 +54,16 @@ def _object_boxes(tracknumber):
     """
     The distinct track numbers of a 2D mask (NaN = no object), the mask relabeled 1 ... n in the order of the sorted
     track numbers (0 = no object) and the bounding box (slices) of every object.
+
+    Args:
+        tracknumber: np.ndarray
+            Track number mask (2D), NaN = no object.
+
+    Returns:
+        tracknumber_unique, compact: np.ndarray
+            Track numbers, and the mask with the numbers 1 ... n.
+        slices: list
+            Bounding box of each object.
     """
     valid = ~np.isnan(tracknumber)
     tracknumber_unique, inverse = np.unique(tracknumber[valid], return_inverse=True)
@@ -162,6 +172,20 @@ def calc_cell_center(tracknumber, longitude, latitude, xx, yy):
 def calc_track_center(tracknumber, longitude, latitude):
     """
     Calculates the center location from labeled tracks.
+
+    Args:
+        tracknumber: np.ndarray
+            Track number mask (2D), NaN = no track.
+        longitude: np.ndarray
+            Longitude (2D).
+        latitude: np.ndarray
+            Latitude (2D).
+
+    Returns:
+        lon_c, lat_c: np.ndarray
+            Center of each track.
+        tracknumber_unique: np.ndarray
+            Track numbers.
     """
 
     # Find unique tracknumbers

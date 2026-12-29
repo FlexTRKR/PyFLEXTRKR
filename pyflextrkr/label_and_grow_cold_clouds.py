@@ -1,3 +1,6 @@
+"""
+Identify cold cloud features: label the cold cores and grow them outward to warmer brightness temperatures.
+"""
 import logging
 import numpy as np
 from scipy.ndimage import label, binary_dilation, generate_binary_structure
@@ -89,7 +92,7 @@ def label_and_grow_cold_clouds(
     )
     # Translate the generalized module's field-agnostic keys back to the
     # legacy names this wrapper's remaining callers still read by
-    # (tests/test_area_method_clouds.py, pyflextrkr/depreciated/idclouds*.py) -
+    # (tests/test_area_method_clouds.py) -
     # without this, those callers KeyError on every call.
     return {
         "final_nclouds": result["final_nFeature"],

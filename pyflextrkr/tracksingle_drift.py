@@ -1,3 +1,6 @@
+"""
+Step 2: link the features of two consecutive times by their overlap, with an advection correction.
+"""
 import numpy as np
 import os
 import sys

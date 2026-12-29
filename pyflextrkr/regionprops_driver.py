@@ -1,3 +1,6 @@
+"""
+Shape statistics of the tracked features with scikit-image regionprops.
+"""
 import os
 import sys
 import time

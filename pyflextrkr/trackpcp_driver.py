@@ -146,6 +146,15 @@ def track_precip_file(config, S):
     Step 1 output: the track statistics with the new variables (the Parquet table has the same name with .parquet). The netCDF is
     only made if the statistics of the run exist as a dense netCDF file; with stats_format: rows (a row folder only) the Parquet
     table, which is a row table, is the output.
+
+    Args:
+        config: dictionary
+            Dictionary containing config parameters.
+        S: dictionary
+            Settings of the step (function settings).
+
+    Returns:
+        filename: string
     """
     return f"{S['outdir']}{S['out_filebase']}{config['startdate']}_{config['enddate']}.nc"
 
@@ -427,6 +436,24 @@ def plan_windows(config, S, T, source, pixel_files, pixel_bt, include_empty=Fals
     Returns tasks (list of dict) and diagnostics. A task has window (index in the source), data_index, data_time,
     files, tracks (track numbers, int32), place_itime (time index at which each track's record is stored),
     pair_nsteps, class_at (2-D class variable only).
+
+    Args:
+        config: dictionary
+            Dictionary containing config parameters.
+        S: dictionary
+            Settings of the step (function settings).
+        T: object
+            Track statistics (function open_tracks).
+        source: object
+            Data source (trackvar_io.open_data_source).
+        pixel_files: list of strings
+            Pixel-level files in time order.
+        pixel_bt: np.ndarray
+            Epoch time of the pixel-level files [s].
+        include_empty: bool
+            Also make tasks for the windows without tracks or pixel files (default False).
+        period: tuple of 2 numbers
+            Only the data times inside this range [Epoch seconds] (default: None = all).
     """
     logger = logging.getLogger(__name__)
     wstart, wend, closed = data_time_windows(source.times, S["time_match"], S["window_sec"], S["tolerance_sec"])
@@ -755,6 +782,10 @@ def compute_track_precip(config):
     the statistics of the run are a dense netCDF file; with stats_format: rows the Parquet table is the output.
 
     Returns the output file name (the netCDF name, also when only the Parquet table was written).
+
+    Args:
+        config: dictionary
+            Dictionary containing config parameters.
     """
     logger = logging.getLogger(__name__)
     S = settings(config)
@@ -891,6 +922,10 @@ def compute_track_pixel_accum(config):
                                           thresholds, local_depth_mm_<L>km (largest mean depth in a box of about L x L km),
                                           local_rate_mm_h_<L>km (largest box-mean hourly rain), cluster area / volume
       trackpcp_grid.nc                    latitude / longitude of the grid
+
+    Args:
+        config: dictionary
+            Dictionary containing config parameters.
     """
     logger = logging.getLogger(__name__)
     S = settings(config)

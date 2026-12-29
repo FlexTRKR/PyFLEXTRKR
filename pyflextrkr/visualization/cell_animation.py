@@ -80,14 +80,36 @@ CENTERED_PROJECTIONS = ('lambertconformal', 'albersequalarea')
 
 #-----------------------------------------------------------------------
 def square_extent(radar_lat, radar_lon, half_width_km):
-    """[lon_min, lon_max, lat_min, lat_max] of a square of 2 * half_width_km around the radar (1 degree of latitude: 111.19 km)."""
+    """
+    [lon_min, lon_max, lat_min, lat_max] of a square of 2 * half_width_km around the radar (1 degree of latitude: 111.19 km).
+
+    Args:
+        radar_lat: float
+            Latitude of the radar [degree].
+        radar_lon: float
+            Longitude of the radar [degree].
+        half_width_km: float
+            Half of the side of the square [km].
+
+    Returns:
+        extent: list of 4 floats
+    """
     lat_half = half_width_km / 111.19
     lon_half = half_width_km / (111.19 * math.cos(math.radians(radar_lat)))
     return [round(radar_lon - lon_half, 3), round(radar_lon + lon_half, 3), round(radar_lat - lat_half, 3), round(radar_lat + lat_half, 3)]
 
 #-----------------------------------------------------------------------
 def complete_parameters(params):
-    """The parameters of a wrapper with the defaults filled in, checked, and the names that depend on them."""
+    """
+    The parameters of a wrapper with the defaults filled in, checked, and the names that depend on them.
+
+    Args:
+        params: dictionary
+            Parameters of the wrapper script.
+
+    Returns:
+        params: dictionary
+    """
     params = dict(params)
     unknown = [k for k in params if k not in DEFAULTS]
     if unknown:

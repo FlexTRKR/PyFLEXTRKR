@@ -167,6 +167,10 @@ def _cloudid_files(config):
     """
     Cloudid files of the period and their times.
 
+    Args:
+        config: dictionary
+            Dictionary containing config parameters.
+
     Returns:
         files, times: list of strings, numpy array of int
     """
@@ -703,6 +707,18 @@ def _check_matchpf(config, strict):
     total_rain is set (0 or more) for every entry that was matched to a cloud of a cloudid file, so the fraction of entries with a
     finite total_rain is the matched fraction. A step that found no cloudid file for any entry has made a file that is complete in
     the variables and empty in the values, and must not pass on its exit code.
+
+    Args:
+        config: dictionary
+            Dictionary containing config parameters.
+        strict: bool
+            True: the question is whether the step can be skipped; False: whether the step that just ran made its outputs.
+
+    Returns:
+        ok: bool
+            True if the outputs are complete.
+        message: string
+            What was found.
     """
     names, ntracks, message = _variables_and_tracks(config, config["mcspfstats_filebase"])
     if names is None:
@@ -855,6 +871,18 @@ def _check_dense_netcdf(config, strict):
     The dense netCDF file of the final statistics (stats_format: rows): it opens, has the tracks and the times of the row folder and the
     variables that were asked for; for the question "can the step be skipped" (strict) it must also be newer than the row tables, which
     the speed step changes. With stats_format: dense the final file is the dense file and only has to open.
+
+    Args:
+        config: dictionary
+            Dictionary containing config parameters.
+        strict: bool
+            True: the question is whether the step can be skipped; False: whether the step that just ran made its outputs.
+
+    Returns:
+        ok: bool
+            True if the outputs are complete.
+        message: string
+            What was found.
     """
     from pyflextrkr.dense_netcdf_driver import expected_output, source_folder
     if not rows_mode(config):

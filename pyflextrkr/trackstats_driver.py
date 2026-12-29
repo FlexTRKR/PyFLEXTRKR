@@ -1,3 +1,6 @@
+"""
+Step 4: calculate the statistics of the tracks and write them as sparse, dense or row-based files.
+"""
 import numpy as np
 import xarray as xr
 from netCDF4 import chartostring
@@ -868,6 +871,39 @@ def write_trackstats_rows(config, fillval, fillval_f,
     without materializing dense [numtracks, max_trackduration] arrays.
 
     The tables and metadata match rowstats.dense_to_rows(write_trackstats_dense(...)) exactly.
+
+    Args:
+        config: dictionary
+            Dictionary containing config parameters.
+        fillval: int
+            Fill value of the integer variables.
+        fillval_f: float
+            Fill value of the float variables.
+        max_trackduration: int
+            Length of the times dimension.
+        numtracks: int
+            Number of tracks.
+        out_dict: dictionary
+            Variables: 1D arrays [tracks] and sparse matrices [tracks, times].
+        out_dict_attrs: dictionary
+            Attributes of the variables.
+        row_out: np.ndarray
+            Row (track) of each entry.
+        col_out: np.ndarray
+            Column (time) of each entry.
+        times_dimname: string
+            Name of the times dimension.
+        times_idx_varname: string
+            Name of the times index variable.
+        tracks_dimname: string
+            Name of the tracks dimension.
+        tracks_idx_varname: string
+            Name of the tracks index variable.
+        trackstats_rows_outfolder: string
+            Row table folder to write (replaced if it exists).
+
+    Returns:
+        None
     """
     from pyflextrkr.rowstats import TableBuilder, write_rows
 

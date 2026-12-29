@@ -1,3 +1,6 @@
+"""
+Statistics of the precipitation features in the MCS of one file.
+"""
 import numpy as np
 import os.path
 import sys
