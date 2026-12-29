@@ -826,12 +826,12 @@ to skip it):
 | step | check |
 |---|---|
 | remap | the files listed in `remap_report.json` exist, and the report is of this period and these settings |
-| idfeature | at least one cloudid file; for the skip decision: cloudid files plus the frames skipped by `miss_thresh` equal the input files |
+| idfeature | cloudid files plus the frames skipped by `miss_thresh` or `idclouds_hourly` are at least 95 % of the input files (a warning below 99.5 %); for the skip decision: all of them |
 | tracksingle | a track file for every pair of consecutive existing cloudid files closer than `timegap` |
 | gettracks | `tracknumbers` exists, its last file is the last cloudid file, more than one track number |
 | trackstats | the sparse file has at least one track |
 | identifymcs | `mcs_status`, `ccs_area`, `track_duration` exist, at least one MCS track |
-| matchpf | `pf_area`, `total_rain`, `pf_npf` exist **and some entries were matched to a cloudid file** (the fraction is in the message: a file that is complete in its variables and empty in its values must not pass on the exit code) |
+| matchpf | `pf_area`, `total_rain`, `pf_npf` exist **and at least 95 % of the entries were matched to a cloudid file** (the fraction is in the message: a file that is complete in its variables and empty in its values must not pass on the exit code) |
 | robustmcs | `pf_mcsstatus`, `pf_lifetime`, `track_duration` exist, at least one robust MCS track |
 | mapfeature | one pixel file per cloudid file |
 | speed | `movement_speed` has at least one finite value |

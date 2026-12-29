@@ -3,6 +3,10 @@
 PyFLEXTRKR tracks mesoscale convective systems (MCS) and isolated deep convection (IDC) together, from infrared brightness temperature (Tb), 3D radar reflectivity and hourly precipitation. The method is that of the US MCS-IDC data set of
 [Li et al. (2021, ESSD)](https://doi.org/10.5194/essd-13-827-2021), which was made with the IDL version of FLEXTRKR. The radar definition of an MCS is that of [Feng et al. (2019, J. Climate)](https://doi.org/10.1175/JCLI-D-19-0137.1).
 
+![MCS and isolated deep convection over the US, 13-15 June 2025: Tb and radar reflectivity](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/mcs_idc_mrms_20250613_3days.gif)
+
+*MCS and IDC from MRMS, 13-15 June 2025, hourly. (a) Tb with the MCS outlined in magenta. (b) Low-level reflectivity with the MCS shaded. Purple: MCS tracks with their numbers. Thin yellow outlines and orange tracks: IDC. [Sharper video (mp4)](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/mcs_idc_mrms_20250613_3days.mp4). Made with [plot_mcs-idc_tracks.py](../visualization/examples/plot_mcs-idc_tracks.py).*
+
 ```bash
 python runscripts/run_mcs_tbpf_unified.py config.yml     # start from config/config_mcs_idc_mrms_example.yml
 ```
@@ -341,23 +345,23 @@ The robust step stages every MCS hour by hour, with the rules of [Feng et al. (2
 
 The attributes of the variables and the global attributes (`mcs_lifecycle_*`) give the rules and the settings.
 
-**2002-2026 (36 runs, 13,624 MCS):**
+**2002-2026 production (36 runs, 12,885 MCS):**
 
-- All MCS are staged; 89.6 % have a complete lifecycle.
-- 74.8 % grow upscale (`lifecycle_upscale_flag & 15 == 15`).
-- Mature stages per MCS: one 86.5 %, none 8.3 %, two or more 5.2 %.
+- All MCS are staged; 90.1 % have a complete lifecycle.
+- 75.7 % grow upscale (`lifecycle_upscale_flag & 15 == 15`).
+- Mature stages per MCS: one 87.2 %, none 7.8 %, two or more 5.0 %.
 
 **Things to know:**
 
-- An MCS whose largest convective core never reaches 100 km has no genesis and no mature stage (8.3 %). It is still an MCS by the radar test of the cloud shield.
+- An MCS whose largest convective core never reaches 100 km has no genesis and no mature stage (2.4 %). It is still an MCS by the radar test of the cloud shield. Another 5.3 % have genesis but no mature stage: the stratiform area is below the median of the track in every hour with a convective line.
 - An hour without convective area is stage 1 before genesis, and between genesis and the first mature stage. Within a mature stage it is mature, and after it decay.
 - The convective and stratiform areas are the sums over the largest `nmaxpf` (10) PFs. About 70 % of the MCS hours have more PFs, and the area of the smaller ones is left out.
 - Mature hours before and after more missing hours than `mcs_lifecycle_gap_hour` are two mature stages (from December 2026).
 - With hourly data there is no smoothing (`mcs_lifecycle_smooth_hour: 0.5` is one sample).
 
-**Example: MCS 120, GridRad v3, 14-16 May 2008.** It starts unorganized; genesis after 4 h, when the largest core reaches 100 km; mature after 9 h, when the stratiform area also reaches the median of the track; decay after 23 h. A merging cloud joins it at 20 h (circle in (b) and (e)).
+**Example: MCS 112, GridRad v3, 14-16 May 2008.** It starts unorganized; genesis after 4 h, when the largest core reaches 100 km; mature after 9 h, when the stratiform area also reaches the median of the track; decay after 23 h.
 
-![Lifecycle stages of an MCS: reflectivity snapshots and the time series of the staging inputs](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/tbradar_mcs_idc_lifecycle_example.png)
+![Lifecycle stages of an MCS: reflectivity snapshots and the time series of the staging inputs](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/tbradar_mcs_idc_lifecycle_example_mcs112.png)
 
 The panels:
 
@@ -367,14 +371,14 @@ The panels:
 - (d) Echo-top heights of the convection.
 - (e) The cold cloud shield area, with and without the folded merging and splitting clouds.
 
-The shading gives the stage, and the pink bar the hours that pass the radar test of an MCS. Circles mark major merges and crosses major splits: the change of the total area is in the top 5 % of the track, and the area of the merging or splitting clouds rises by at least 10,000 km².
+The shading gives the stage, and the pink bar the hours that pass the radar test of an MCS. Circles mark major merges and crosses major splits: the change of the total area is in the top 5 % of the track, and the area of the merging or splitting clouds rises by at least 10,000 km². This example has none.
 
 **A catalog** of random MCS (ideal, multiple mature stages, long-lived, short-lived):
 
 ```bash
 python visualization/select_tbradar_mcs_lifecycle_tracks.py --configs "config_*.yml" --ntracks 5 --out selection.csv
 python visualization/plot_tbradar_mcs_lifecycle.py --selection selection.csv --outdir catalog --workers 16
-python visualization/plot_tbradar_mcs_lifecycle.py --config config.yml --mcs 120 --fade stage --dbz-min 0    # one MCS, by mcs_number (or --tracks); the example above
+python visualization/plot_tbradar_mcs_lifecycle.py --config config.yml --mcs 112 --fade stage --dbz-min 0    # one MCS, by mcs_number (or --tracks); the example above
 ```
 
 `--fade` sets how the reflectivity snapshots of panel (a) fade, so that some hours stand out:
@@ -399,7 +403,7 @@ Ideal: a complete lifecycle with each stage once (cloud only and unorganized at 
 > - the older folding rule (direct links to an MCS, hours outside its life not used);
 > - an error in the cloud identification, fixed since then: in hours without any smoothed cold core (3-4 % of the hours), the pixels below 225 K were left out of the clouds.
 >
-> The current version with the recommended settings gives similar totals for 2021: 440 MCS and 91,448 IDC, with 5.4 % more MCS rain and 0.5 % more IDC rain than IDL. The effects in the table were not computed again.
+> The 2002-2026 production (MRMS averaged in linear Z) has 424 MCS and 89,443 IDC in 2021, with 3.8 % more MCS rain and 3.3 % more IDC rain than IDL. The effects in the table were not computed again.
 
 All numbers are for 2021 with the same input, unless noted. The two agree closely: 443 MCS against 472, the same total rain, 6 % more MCS rain and 2 % less IDC rain.
 
@@ -638,4 +642,11 @@ These changes are in modules that other workflows share. The same config gives d
 | All Tb workflows | `pf_lon_maxrainrate` and `pf_lat_maxrainrate` are those of each PF (they were those of the cloud), and centroids in the first row or column are stored |
 | `radar_feature` (`run_mcs_radar3d.py`) | Folding of merging and splitting tracks: the order of a chain, and the second choice ([rule](#merging-and-splitting-tracks)) |
 | `radar_feature` | A stretch without data that is longer than `mcs_lifecycle_gap_hour` ends a mature stage |
+| Tb + radar | The reflectivity-weighted centroids of the convective cores (`pf_corelon_weightedcentroid`, `pf_corelat_weightedcentroid`) give no weight to missing and negative reflectivity (missing pixels had a weight of -9999). A core without any weight has no weighted centroid |
+| Tb + radar | The aspect ratio of a core without a minor axis, and the rain rate skewness of a PF whose rain rates are all equal, are missing data |
+| Tb + radar | Eight new variables in the PF and final statistics: rain volumes [m³/h] ([list](#output)) |
+| All Tb + PF and Tb + radar workflows | `pf_lifetime` counts the hours with a PF of at least `mcs_pf_majoraxis_for_lifetime`. An hour with exactly this size added the size itself (e.g. 20) instead of 1 |
+| All Tb workflows with `idclouds_hourly: 1` | The minutes are compared around the hour: with `idclouds_minute: 0`, files at minute 58 or 59 are used too |
+| Tb + PF, Tb + radar and `radar_feature` run scripts | A run stops after `idfeature` or `matchpf` if more than 5 % of the outputs are missing (before: only if all were). Frames skipped on purpose (`miss_thresh`, `idclouds_hourly`) do not count as missing |
+| MCS maps (`pyflextrkr/visualization`) | The track shading of the two-panel maps has opaque light colors instead of transparency, which gave dark lines in the shading |
 | All `label_grow` workflows | In a frame where no core is left after the smoothing, the pixels beyond the core threshold belong to the clouds (they were holes) |
