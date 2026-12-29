@@ -1,0 +1,7 @@
+# Packages to build the documentation website (docs/website/build.py); PyFLEXTRKR itself is not needed
+sphinx>=8.2,<9
+pydata-sphinx-theme>=0.16
+myst-parser>=4
+sphinx-autoapi>=3.6
+sphinxcontrib-mermaid>=1.0
+sphinx-copybutton>=0.5

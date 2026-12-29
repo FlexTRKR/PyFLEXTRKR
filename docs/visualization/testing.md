@@ -42,6 +42,6 @@ For the re-organization the old scripts were frozen (`git archive` of the commit
 
 ## Demo scripts
 
-`config/demo_*.sh` make the quicklooks with the new scripts (the plot lines of all 20 scripts were parsed by the real command lines, and those of the 6 demos with test data
+`demos/demo_*.sh` make the quicklooks with the new scripts (the plot lines of all 20 scripts were parsed by the real command lines, and those of the 6 demos with test data
 (IMERG, WRF Tb + radar, Himawari, CSAPR cells, ERA5 Z500, idealized periodic domain) were run), and `tests/run_demo_tests.py` has the new script names in its
-registry (its 11 plot entries were parsed, 6 of them run on the test data; the mp4 step needs an ffmpeg with libx264) (`python tests/run_demo_tests.py --demos demo_mcs_imerg --with-plots -n 4`, or `--make-plots-only` after a tracking run). `bash -n config/demo_*.sh` checks the syntax.
+registry (its 11 plot entries were parsed, 6 of them run on the test data; the mp4 step needs an ffmpeg with libx264) (`python tests/run_demo_tests.py --demos demo_mcs_imerg --with-plots -n 4`, or `--make-plots-only` after a tracking run). `bash -n demos/demo_*.sh` checks the syntax.

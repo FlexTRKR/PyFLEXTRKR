@@ -74,7 +74,7 @@ rowsdump config.yml --step final                   # no question: a number, a st
 ```
 
 The command is installed with the package (`pip install -e .`; an installation that is older than the tool has to be repeated once, see the
-[README](../README.md#install-from-source-via-github)). Without an installation, `python -m pyflextrkr.rowsdump` in the repository does the same. Other options: `-b` only names and types, `-g` only the header and the global attributes. The output (shortened):
+[README](../README.md#install)). Without an installation, `python -m pyflextrkr.rowsdump` in the repository does the same. Other options: `-b` only names and types, `-g` only the header and the global attributes. The output (shortened):
 
 ```
 mcs_tracks_final_20190803.0000_20210306.0000.rows

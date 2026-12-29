@@ -150,7 +150,7 @@ products, map and track style, ffmpeg settings) as variables at the top of the f
 | [`examples/make_mcs_animation_imergv7_sahel.py`](../../visualization/examples/make_mcs_animation_imergv7_sahel.py) | the Sahel demo (IMERG V07B, 22-23 August 2025): Tb + precipitation on 2 panels, white track halo |
 | [`examples/plot_mcs-idc_tracks.py`](../../visualization/examples/plot_mcs-idc_tracks.py) | MCS and isolated deep convection (IDC) of an MCS-IDC run over the US: Tb + 2-km reflectivity, 2 panels side by side |
 
-The demo wrappers read the config file that the demo script leaves in `config/` (`bash config/demo_mcs_imerg.sh`, ...); the animations of the three are in the
+The demo wrappers read the config file that the demo script leaves in `config/` (`bash demos/demo_mcs_imerg.sh`, ...); the animations of the three are in the
 [README](../../visualization/README.md#more-mcs-looks). The video settings are those of the CONUS wrapper: `playback_fps = 2` (PNG files per second = the speed: hourly files, 2 hours of data per second,
 2 days in 24 s), `video_quality = 24`, `output_width = 1920` (never enlarged), `video_fps = None` (automatic, 10 frames per second); `gif_width` (default `None`: mp4 only) makes a GIF from the mp4 (`--set gif_width=480 --set gif_duration=8` for README
 GIFs of 1.6-2.3 MB). The settings, what they do, the test of size and quality and the ffmpeg commands for PNG files that already exist are in [animations.md](animations.md) (`pngs_to_animation.py` makes the mp4 from any PNG files).

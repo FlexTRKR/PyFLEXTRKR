@@ -1,0 +1,5 @@
+/* Wide pages: the documents have wide tables */
+.bd-main .bd-content .bd-article-container { max-width: 70rem; }
+.bd-page-width { max-width: 105rem; }
+/* Long file names in tables may break */
+.bd-article table code { white-space: normal; overflow-wrap: anywhere; }

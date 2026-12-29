@@ -86,7 +86,7 @@ python ../visualization/plot_cell_tracks.py -s 2019-01-25T16 -e 2019-01-25T19 -c
 
 ## A square map around the radar (NEXRAD)
 
-The NEXRAD demo (KHGX, Houston, 7 August 2014; `config/demo_cell_nexrad.sh`) on a square map of 2 x 105 km around the radar. A PlateCarree map keeps 1 degree of longitude as wide as 1 degree of latitude,
+The NEXRAD demo (KHGX, Houston, 7 August 2014; `demos/demo_cell_nexrad.sh`) on a square map of 2 x 105 km around the radar. A PlateCarree map keeps 1 degree of longitude as wide as 1 degree of latitude,
 but at 29.5N a degree of longitude is 0.87 times as long, so the range circles would be 15 % too wide; on a LambertConformal map centered on the radar they are round. The frame is 14:02 UTC of the animation,
 with the title prefix `NEXRAD (KHGX)`, the coastline and the state borders (1 point, gray: `--land_linewidth 1`, the cell maps draw them in gray, the MCS maps in black), and tick labels every 0.5 degree:
 
