@@ -183,7 +183,21 @@ def check_source_coordinates(name, ds_source, ds, timestamp, config):
     names, main = source_coordinates(ds_source, config), source_coordinates(ds, config)
 
     def grid(dataset, var, dim):
-        """The coordinate on the 2D grid [y, x], from a 1D or 2D variable with or without a time dimension."""
+        """
+        The coordinate on the 2D grid [y, x], from a 1D or 2D variable with or without a time dimension.
+
+        Args:
+            dataset: xarray Dataset
+                Dataset with the coordinate.
+            var: string
+                Name of the coordinate variable.
+            dim: string
+                Dimension of the coordinate if it is 1D.
+
+        Returns:
+            values: np.ndarray
+                Coordinate [y, x].
+        """
         values = dataset[var]
         values = values.isel({d: 0 for d in values.dims if d not in (y_dimname, x_dimname)}).values.astype(float)
         if values.ndim == 1:

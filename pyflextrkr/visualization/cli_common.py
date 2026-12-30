@@ -21,6 +21,13 @@ def layout_name(value):
     """
     argparse type of --layout: the layout name. An old orientation name (horizontal, vertical) is converted to the new name
     and a deprecation warning is printed.
+
+    Args:
+        value: string
+            Value of --layout.
+
+    Returns:
+        name: string
     """
     if value in OLD_LAYOUT_NAMES:
         new = OLD_LAYOUT_NAMES[value]
@@ -33,7 +40,16 @@ def layout_name(value):
 
 #-----------------------------------------------------------------------
 def add_layout_argument(parser):
-    """The layout of 2 panels: --layout top_bottom|left_right (-o and --orientation horizontal|vertical are the old names)."""
+    """
+    The layout of 2 panels: --layout top_bottom|left_right (-o and --orientation horizontal|vertical are the old names).
+
+    Args:
+        parser: argparse.ArgumentParser
+            Parser that gets the option.
+
+    Returns:
+        None
+    """
     parser.add_argument("-o", "--layout", "--orientation", dest="layout", type=layout_name, default='top_bottom', metavar="LAYOUT",
                         help="2 panels: 'top_bottom' (default: panel (a) above panel (b)) or 'left_right' (side by side). "
                              "-o and --orientation are the old names; their values horizontal (= top_bottom) and vertical "
@@ -44,6 +60,13 @@ def parse_extent(values):
     """
     Map extent [lonmin, lonmax latmin, latmax] from the tokens of --extent: four numbers, or one quoted string with four
     numbers (--extent "0. 1500 0. 1500", as the scripts for periodic domains were called).
+
+    Args:
+        values: list of strings
+            Tokens of --extent, or None.
+
+    Returns:
+        extent: list of 4 floats, or None
     """
     if values is None:
         return None
@@ -173,6 +196,13 @@ def args_to_dict(args):
     """
     Parsed arguments as a dictionary; the options of the original scripts keep the key names the original main() used
     (start_datetime, end_datetime, run_parallel, config_file, out_dir, pixeltracking_path).
+
+    Args:
+        args: argparse.Namespace
+            Parsed arguments.
+
+    Returns:
+        args_dict: dictionary
     """
     args_dict = dict(vars(args))
     args_dict['start_datetime'] = args_dict.pop('start')
@@ -190,6 +220,14 @@ def apply_track_style_args(plot_info, args_dict, npanels=1):
     Put the track style options that were given on the command line into plot_info (the others stay as the family
     set them). The keys are the ones that the plot functions read. npanels: the number of panels that can have their
     own --show_track_numbers value (2 for the 2-panel MCS maps).
+
+    Args:
+        plot_info: dictionary
+            Plot settings, changed in place.
+        args_dict: dictionary
+            Command-line arguments (args_to_dict).
+        npanels: int
+            Number of panels with their own track numbers setting (default 1).
     """
     keys = {
         'track_color': 'trackpath_color',

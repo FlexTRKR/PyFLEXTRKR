@@ -72,6 +72,16 @@ def class_luts(nlut, tracks, class_at, static):
 
     class_at: class value of the tracks in `tracks` (1-D class variable: the static table is used)
     Returns (class_lut int16 or None, select_lut bool, rank_lut int32).
+
+    Args:
+        nlut: int
+            Length of the lookup tables: largest track number + 1.
+        tracks: np.ndarray
+            Track numbers of the window.
+        class_at: np.ndarray
+            Class value of these tracks, or None.
+        static: dictionary
+            Information that is the same for all windows.
     """
     class_values = static.get("class_values")           # None = every tracked feature
     cls = static.get("class_lut")
@@ -211,6 +221,26 @@ def reduce_by_track(trk_s, pix_s, conv_s, starts, ends, field_flat, area, stats,
 
     Returns dict {(subset, stat): array over the groups}; stat 'count' is the number of valid (finite) values and 'area' the
     area of the part of the swath [km2] (finite or not).
+
+    Args:
+        trk_s: np.ndarray
+            Track number of each swath pixel, sorted by track.
+        pix_s: np.ndarray
+            Flat grid index of each swath pixel.
+        conv_s: np.ndarray
+            True where the swath pixel is convective.
+        starts: np.ndarray
+            First swath pixel of each track.
+        ends: np.ndarray
+            End of the swath pixels of each track.
+        field_flat: np.ndarray
+            Data on the flat grid.
+        area: float or np.ndarray
+            Pixel area [km2].
+        stats: list of strings
+            Names of the statistics.
+        have_conv: bool
+            Also make the convective and stratiform statistics.
     """
     n = starts.size
     vals = field_flat[pix_s].astype(np.float64)
@@ -659,6 +689,12 @@ def trackpcp_accum_window(task, static):
 
     Returns dict: trk (int32), pix (int32), depth (float32), nsteps, tracks (int32 of the local-rate arrays),
     local_rate {box label: float32 array over tracks [mm/h]}.
+
+    Args:
+        task: dictionary
+            Task of one window (trackpcp_driver.plan_windows).
+        static: dictionary
+            Information that is the same for all windows.
     """
     field, owner, _ = _window_inputs(task, static)
     nx = field.shape[1]

@@ -39,6 +39,14 @@ def create_mask(ds, grid):
     return ds
 
 def mainfunc():
+    """
+    Regrid the terrain elevation to a radar grid, add range masks, and write a netCDF file.
+
+    The input and output file names are set at the top of the function.
+
+    Returns:
+        None
+    """
 
     # Source terrain file (e.g., Global Land One-kilometer Base Elevation (GLOBE))
     # https://catalog.data.gov/dataset/global-land-one-kilometer-base-elevation-globe-v-1

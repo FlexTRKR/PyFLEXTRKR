@@ -1,5 +1,5 @@
 """
-The plot commands of the demo scripts (config/demo_*.sh) and of the docstrings of the animation examples (visualization/examples/make_*animation*.py)
+The plot commands of the demo scripts (demos/demo_*.sh) and of the docstrings of the animation examples (visualization/examples/make_*animation*.py)
 make the same pictures as the wrapper itself: each demo script that has an example wrapper runs plot_*_tracks.py with the options of the wrapper
 (the style, the map, the figure size, the file names), so a demo run and a wrapper run write identical PNG files into the same folder
 ({root_path}/quicklooks_trackpaths/). The commands are read from the files and parsed with the real command lines; the period, the
@@ -68,7 +68,7 @@ def wrapper_options(library, example, monkeypatch, tmp_path):
 @pytest.mark.parametrize("demo, example, module, library", PAIRS, ids=[p[1] for p in PAIRS])
 def test_the_demo_script_plots_with_the_options_of_the_example(demo, example, module, library, monkeypatch, tmp_path):
     expected = picture_options(module, wrapper_options(library, example, monkeypatch, tmp_path))
-    demo_text = open(os.path.join(REPO, 'config', demo), encoding='utf-8').read()
+    demo_text = open(os.path.join(REPO, 'demos', demo), encoding='utf-8').read()
     from_demo = picture_options(module, plot_command(demo_text, r'visualization/plot_(mcs|cell)_tracks\.py'))
     assert from_demo == expected, f'{demo} and {example} differ'
 
@@ -103,10 +103,10 @@ def test_docstrings_have_commands_that_can_be_pasted():
 
 @pytest.mark.parametrize("demo, example, module, library", PAIRS, ids=[p[1] for p in PAIRS])
 def test_the_demo_registry_plots_with_the_options_of_the_demo_script(demo, example, module, library):
-    """tests/run_demo_tests.py (--with-plots) runs the same plot command as config/demo_*.sh."""
+    """tests/run_demo_tests.py (--with-plots) runs the same plot command as demos/demo_*.sh."""
     from run_demo_tests import DEMOS
     info = DEMOS[demo[:-3]]
-    demo_text = open(os.path.join(REPO, 'config', demo), encoding='utf-8').read()
+    demo_text = open(os.path.join(REPO, 'demos', demo), encoding='utf-8').read()
     from_demo = picture_options(module, plot_command(demo_text, r'visualization/plot_(mcs|cell)_tracks\.py'))
     from_registry = picture_options(module, shlex.split(info.plot_args) + ['-c', 'config.yml'])      # the registry adds -c and --output itself
     assert from_registry == from_demo, demo

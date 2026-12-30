@@ -496,6 +496,17 @@ def label_and_grow_features(
             lut[lbl] = label_to_index[lbl] + 1
 
         def _densify(arr):
+            """
+            Renumber the labels of an array with the lookup table `lut`; 0 stays 0.
+
+            Args:
+                arr: np.ndarray
+                    Label array.
+
+            Returns:
+                out: np.ndarray
+                    Renumbered label array.
+            """
             out = np.zeros_like(arr)
             nz = arr > 0
             out[nz] = lut[arr[nz]]

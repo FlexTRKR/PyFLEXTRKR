@@ -1,25 +1,28 @@
+"""
+Echo-top height from 3D radar reflectivity.
+"""
 import numpy as np
 
 def calc_cloud_boundary(height, idxcld, gap, min_thick):
     """
     Calculates cloud base, cloud top height
-    ----------
-    height: np.array(float)
-        height array (1D)
-    idxcld: np.array(int)
-        Index of height containing cloud.
-    gap: int
-        Largest difference between the numbers of two cloudy levels in a row within one layer: N bridges at most N-1 levels without
-        cloud (1: none). A larger difference separates the clouds into different layers.
-    min_thick: float
-        Minimum thickness of a cloud layer.
 
-    Returns
-    ----------
-    cloud_base: np.ndarray(nLayers)
-        Cloud-base height for each cloud layer.
-    cloud_top: np.ndarray(nLayers)
-        Cloud-top height for each cloud layer.
+    Args:
+        height: np.array(float)
+            height array (1D)
+        idxcld: np.array(int)
+            Index of height containing cloud.
+        gap: int
+            Largest difference between the numbers of two cloudy levels in a row within one layer: N bridges at most N-1 levels without
+            cloud (1: none). A larger difference separates the clouds into different layers.
+        min_thick: float
+            Minimum thickness of a cloud layer.
+
+    Returns:
+        cloud_base: np.ndarray(nLayers)
+            Cloud-base height for each cloud layer.
+        cloud_top: np.ndarray(nLayers)
+            Cloud-top height for each cloud layer.
     """
 
     # Handle empty idxcld
@@ -54,27 +57,27 @@ def calc_cloud_boundary(height, idxcld, gap, min_thick):
 def echotop_height(dbz3d, height, z_dimname, shape_2d, dbz_thresh, gap, min_thick):
     """
     Calculates first layer echo-top height from bottom up.
-    ----------
-    dbz3d: np.DataArray(float)
-        3D reflectivity array (Xarray DataArray), assumes in [z, y, x] order.
-    height: np.array(float)
-        height array (1D or 3D). For 1D, assumes vertical coordinate only.
-        For 3D, assumes in the same order as dbz3d [z, y, x] order.
-    shape_2d: tuple 
-        (Number of points on x-direction, Number of points on y-direction)
-    nz: float
-        Number of points on z-direction.
-    dbz_thresh: float
-        Reflectivity threshold to calculate echo-top height.
-    gap: int
-        Largest difference between the numbers of two echo levels in a row within one layer (N bridges at most N-1 levels without echo)
-    min_thick: float
-        Minimum thickness of an echo layer.
 
-    Returns
-    ----------
-    echotop: np.ndarray(float)
-        Echo-top height 2D array.
+    Args:
+        dbz3d: np.DataArray(float)
+            3D reflectivity array (Xarray DataArray), assumes in [z, y, x] order.
+        height: np.array(float)
+            height array (1D or 3D). For 1D, assumes vertical coordinate only.
+            For 3D, assumes in the same order as dbz3d [z, y, x] order.
+        z_dimname: string
+            Name of the vertical dimension of dbz3d.
+        shape_2d: tuple 
+            (Number of points on y-direction, Number of points on x-direction)
+        dbz_thresh: float
+            Reflectivity threshold to calculate echo-top height.
+        gap: int
+            Largest difference between the numbers of two echo levels in a row within one layer (N bridges at most N-1 levels without echo)
+        min_thick: float
+            Minimum thickness of an echo layer.
+
+    Returns:
+        echotop: np.ndarray(float)
+            Echo-top height 2D array.
     """
 
     # Create echo-top height array
@@ -131,29 +134,27 @@ def echotop_height_fast(dbz3d, height, z_dimname, shape_2d, dbz_thresh, gap, min
         - at the next cloud level, if (k - last_cloud_z) > gap → first layer ended
         - first_layer_top_idx records the highest k within the first layer
 
-    Parameters  (identical to echotop_height)
-    ----------
-    dbz3d: xarray.DataArray
-        3-D reflectivity [z, y, x].
-    height: np.ndarray
-        1-D or 3-D height array.
-    z_dimname: str
-        Name of the z dimension in dbz3d.
-    shape_2d: tuple
-        (ny, nx) of the 2-D output domain.
-    dbz_thresh: float
-        Reflectivity threshold (dBZ).
-    gap: int
-        Largest difference between the numbers of two echo levels in a row within one layer.
-        A gap of N means N-1 or fewer consecutive non-cloud levels are bridged (1: none).
-        Equivalent to np.diff(idxcld) > gap used in calc_cloud_boundary.
-    min_thick: float
-        Unused (kept for API compatibility with echotop_height).
+    Args (identical to echotop_height):
+        dbz3d: xarray.DataArray
+            3-D reflectivity [z, y, x].
+        height: np.ndarray
+            1-D or 3-D height array.
+        z_dimname: str
+            Name of the z dimension in dbz3d.
+        shape_2d: tuple
+            (ny, nx) of the 2-D output domain.
+        dbz_thresh: float
+            Reflectivity threshold (dBZ).
+        gap: int
+            Largest difference between the numbers of two echo levels in a row within one layer.
+            A gap of N means N-1 or fewer consecutive non-cloud levels are bridged (1: none).
+            Equivalent to np.diff(idxcld) > gap used in calc_cloud_boundary.
+        min_thick: float
+            Unused (kept for API compatibility with echotop_height).
 
-    Returns
-    -------
-    echotop: np.ndarray float32 shape (ny, nx)
-        First-layer echo-top height from bottom up.  NaN where no echo found.
+    Returns:
+        echotop: np.ndarray float32 shape (ny, nx)
+            First-layer echo-top height from bottom up.  NaN where no echo found.
     """
     # Binary cloud mask [nz, ny, nx]
     cmask = (dbz3d > dbz_thresh).squeeze().values  # bool
@@ -220,26 +221,25 @@ def echotop_height_wrf(dbz3d, height, z_dimname, shape_2d, dbz_thresh, gap, min_
     DEPRECATED: This function is kept for backward compatibility.
     Use echotop_height() instead, which now handles both 1D and 3D height arrays.
     
-    ----------
-    dbz3d: np.DataArray(float)
-        3D reflectivity array (Xarray DataArray), assumes in [z, y, x] order.
-    height: np.array(float)
-        height array (3D), assumes in the same order as dbz3d [z, y, x] order.
-    shape_2d: tuple 
-        (Number of points on x-direction, Number of points on y-direction)
-    nz: float
-        Number of points on z-direction.
-    dbz_thresh: float
-        Reflectivity threshold to calculate echo-top height.
-    gap: int
-        Largest difference between the numbers of two echo levels in a row within one layer (N bridges at most N-1 levels without echo)
-    min_thick: float
-        Minimum thickness of an echo layer.
+    Args:
+        dbz3d: np.DataArray(float)
+            3D reflectivity array (Xarray DataArray), assumes in [z, y, x] order.
+        height: np.array(float)
+            height array (3D), assumes in the same order as dbz3d [z, y, x] order.
+        z_dimname: string
+            Name of the vertical dimension of dbz3d.
+        shape_2d: tuple 
+            (Number of points on y-direction, Number of points on x-direction)
+        dbz_thresh: float
+            Reflectivity threshold to calculate echo-top height.
+        gap: int
+            Largest difference between the numbers of two echo levels in a row within one layer (N bridges at most N-1 levels without echo)
+        min_thick: float
+            Minimum thickness of an echo layer.
 
-    Returns
-    ----------
-    echotop: np.ndarray(float)
-        Echo-top height 2D array.
+    Returns:
+        echotop: np.ndarray(float)
+            Echo-top height 2D array.
     """
     # Call the unified echotop_height function
     return echotop_height(dbz3d, height, z_dimname, shape_2d, dbz_thresh, gap, min_thick)

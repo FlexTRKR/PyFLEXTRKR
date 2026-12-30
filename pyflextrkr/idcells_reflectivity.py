@@ -1,3 +1,6 @@
+"""
+Step 1 for convective cells: identify cells in radar reflectivity, with a reader for any gridded 2D or 3D data.
+"""
 import sys
 import numpy as np
 import xarray as xr
@@ -961,34 +964,30 @@ def standardize_vertical_coordinate(
     This function implements robust unit detection and conversion with validation.
     It handles common unit variations and provides clear logging of all conversions.
     
-    Parameters
-    ----------
-    coord_values : xarray.DataArray or numpy.ndarray
-        Coordinate values to standardize
-    coord_attrs : dict
-        Coordinate attributes containing 'units' key
-    coord_name : str
-        Name of coordinate for logging (e.g., 'z_coord', 'heightAboveSea', 'sfc_elev')
-        Used to determine which config parameters to use (z_coord_* vs sfc_elev_*)
-    config : dict
-        Configuration dictionary containing:
-        - z_coord_type: 'height' or 'pressure'
-        - z_coord_scale_factor: scale factor for vertical coordinate (optional)
-        - z_coord_units_override: units override for vertical coordinate (optional)
-        - sfc_elev_scale_factor: scale factor for surface elevation (optional)
-        - sfc_elev_units_override: units override for surface elevation (optional)
+    Args:
+        coord_values : xarray.DataArray or numpy.ndarray
+            Coordinate values to standardize
+        coord_attrs : dict
+            Coordinate attributes containing 'units' key
+        coord_name : str
+            Name of coordinate for logging (e.g., 'z_coord', 'heightAboveSea', 'sfc_elev')
+            Used to determine which config parameters to use (z_coord_* vs sfc_elev_*)
+        config : dict
+            Configuration dictionary containing:
+            - z_coord_type: 'height' or 'pressure'
+            - z_coord_scale_factor: scale factor for vertical coordinate (optional)
+            - z_coord_units_override: units override for vertical coordinate (optional)
+            - sfc_elev_scale_factor: scale factor for surface elevation (optional)
+            - sfc_elev_units_override: units override for surface elevation (optional)
     
-    Returns
-    -------
-    standardized_values : same type as input
-        Coordinate values in standard units (m for height, hPa for pressure)
-    conversion_msg : str
-        Description of conversion applied for logging
+    Returns:
+        standardized_values : same type as input
+            Coordinate values in standard units (m for height, hPa for pressure)
+        conversion_msg : str
+            Description of conversion applied for logging
         
-    Raises
-    ------
-    ValueError
-        If units cannot be recognized or converted, or if coord_type is invalid
+    Raises:
+        ValueError: If units cannot be recognized or converted, or if coord_type is invalid
     """
     
     logger = logging.getLogger(__name__)

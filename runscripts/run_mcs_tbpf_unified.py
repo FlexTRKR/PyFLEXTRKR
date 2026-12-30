@@ -1,6 +1,6 @@
 """
 Run MCS tracking from brightness temperature (Tb) and precipitation (PF), feature_type: tb_pf. This script supersedes the run_mcs_tbpf*.py
-scripts (they stay for old workflows): one script, one config, the differences between them are config keys.
+scripts (kept in runscripts/legacy/ for old workflows): one script, one config, the differences between them are config keys.
 
 Which MCS definition (the key robustmcs_definition, required when run_robustmcs is on; there is no default):
 

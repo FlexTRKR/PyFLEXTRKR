@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 r"""
-MCS tracking animation of the Himawari demo (config/demo_mcs_himawari.sh): brightness temperature only (no second field) of
+MCS tracking animation of the Himawari demo (demos/demo_mcs_himawari.sh): brightness temperature only (no second field) of
 1 day on one panel, as an mp4 (and a GIF with --set gif_width=...).
 
 Run the demo first (it makes the tracking outputs and config/config_mcs_demo.yml; every MCS demo writes that file name, so run the demo of
@@ -33,7 +33,7 @@ data_type = "tb"
 # The day of the demo
 start_date = "2021-10-24T00"
 end_date = "2021-10-25T00"
-# The config file that config/demo_mcs_himawari.sh writes
+# The config file that demos/demo_mcs_himawari.sh writes
 # Another config file without editing this script: --set config_file=/path/to/config.yml
 config_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'config', 'config_mcs_demo.yml')
 time_format = 'yyyymodd_hhmmss'

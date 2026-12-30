@@ -1,7 +1,7 @@
 """
 Checks of the markdown documentation (README.md, UserGuide.md, AnalysisGallery.md, docs/, visualization/): the images are hosted as assets of the
 release `docs-assets` of FlexTRKR/PyFLEXTRKR, not in the repository (the clone stays the size of the code), so the only remote image URLs allowed
-start with that release URL; every relative link target exists; and every table row has as many cells as its header (markdownlint MD056: a `|` inside
+start with that release URL (and the status badges); every relative link target exists; and every table row has as many cells as its header (markdownlint MD056: a `|` inside
 a code span splits a cell in GitHub markdown, write the alternatives in words or escape the pipe). No network is used.
 """
 import os
@@ -12,7 +12,9 @@ import pytest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RELEASE_URL = 'https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/'
-SKIP = ('ExtraCode/', 'Analysis/ToBeDeleted/', 'tmp/', 'deleteme/', 'benchmarks/')
+# Badges of the README: the only other remote images
+BADGE_URLS = ('https://img.shields.io/',)
+SKIP = ('tmp/', 'deleteme/', 'benchmarks/')
 
 
 def markdown_files():
@@ -47,7 +49,7 @@ def test_the_images_are_release_assets_of_the_docs_assets_release():
             for m in IMAGE.finditer(line):
                 url = m.group(1) or m.group(2)
                 if re.match(r'https?://', url):
-                    if not url.startswith(RELEASE_URL):
+                    if not url.startswith((RELEASE_URL,) + BADGE_URLS):
                         bad.append(f'{path}:{number}: {url}')
                 elif not os.path.exists(os.path.normpath(os.path.join(REPO, os.path.dirname(path), url))):
                     bad.append(f'{path}:{number}: {url} (no such file)')
@@ -69,23 +71,29 @@ def test_relative_links_exist():
 
 
 MERMAID_BLOCK = re.compile(r'```mermaid\n(.*?)```', re.S)
+MAIN_URL = 'https://github.com/FlexTRKR/PyFLEXTRKR/blob/main/'
 MERMAID_HREF = re.compile(r"""href=['"]([^'"]+)['"]""")
 
 
 def test_the_links_inside_mermaid_diagrams_exist():
     """
     The names in a Mermaid diagram that link to a source file (<a href='../pyflextrkr/x.py'> in a node label, as in docs/visualization/structure.md
-    and the flowchart of docs/tbpf_mcs_workflow.md) point to files that exist: a renamed module breaks this test, not the link. Links to https
-    addresses and to anchors are not checked.
+    and the flowchart of docs/tbpf_mcs_workflow.md) point to files that exist: a renamed module breaks this test, not the link. A link to a
+    file of the main branch on GitHub (needed for the diagrams there: a relative link does not work) is checked as a file of this checkout; other https
+    addresses and anchors are not checked.
     """
     bad = []
     for path in markdown_files():
         text = open(os.path.join(REPO, path), encoding='utf-8', errors='ignore').read()
         for block in MERMAID_BLOCK.findall(text):
             for url in MERMAID_HREF.findall(block):
+                # A file of the main branch: the path in the repository; everything else is relative to the markdown file
+                folder = os.path.dirname(path)
+                if url.startswith(MAIN_URL):
+                    url, folder = url[len(MAIN_URL):], ''
                 if re.match(r'(https?:|mailto:|#)', url):
                     continue
-                target = os.path.normpath(os.path.join(REPO, os.path.dirname(path), url.split('#')[0]))
+                target = os.path.normpath(os.path.join(REPO, folder, url.split('#')[0]))
                 if not os.path.exists(target):
                     bad.append(f'{path}: {url}')
     assert not bad, 'links in Mermaid diagrams to files that do not exist:\n' + '\n'.join(bad)

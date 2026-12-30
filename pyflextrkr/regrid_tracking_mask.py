@@ -1,3 +1,6 @@
+"""
+Regrid the track masks back to the native grid.
+"""
 import numpy as np
 import time
 import os, sys, glob

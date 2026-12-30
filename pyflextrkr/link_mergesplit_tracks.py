@@ -1,3 +1,6 @@
+"""
+Link the tracks that merge into or split from longer tracks.
+"""
 import numpy as np
 import time
 import os

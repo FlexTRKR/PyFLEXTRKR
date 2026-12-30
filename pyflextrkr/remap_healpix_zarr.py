@@ -1,3 +1,6 @@
+"""
+Remap the pixel-level track masks to a HEALPix grid and write them to a Zarr store.
+"""
 import xarray as xr
 import numpy as np
 import os
@@ -17,6 +20,19 @@ def _log_write_progress(out_zarr, logger, stop_event, interval=30):
     Background thread that logs Zarr write progress every interval seconds.
     Calculates bytes written by walking the Zarr store directory.
     Exits cleanly when stop_event is set.
+
+    Args:
+        out_zarr: string
+            Zarr store that is written.
+        logger: logging.Logger
+            Logger for the messages.
+        stop_event: threading.Event
+            Set it to end the thread.
+        interval: float
+            Time between two messages [s] (default 30).
+
+    Returns:
+        None
     """
     start = time.time()
     while not stop_event.wait(interval):
@@ -455,21 +471,19 @@ def fix_coords(ds, lat_dim="lat", lon_dim="lon", roll=False):
     2. Roll dataset to start at longitude 0 (optional)
     3. Ensure coordinates are in ascending order
     
-    Parameters:
-    -----------
-    ds : xarray.Dataset or xarray.DataArray
-        Dataset with lat/lon coordinates
-    lat_dim : str, optional
-        Name of latitude dimension, default "lat"
-    lon_dim : str, optional
-        Name of longitude dimension, default "lon"
-    roll : bool, optional, default=False
-        If True, convert longitude from -180/+180 to 0-360, and roll the dataset to start at longitude 0
+    Args:
+        ds : xarray.Dataset or xarray.DataArray
+            Dataset with lat/lon coordinates
+        lat_dim : str, optional
+            Name of latitude dimension, default "lat"
+        lon_dim : str, optional
+            Name of longitude dimension, default "lon"
+        roll : bool, optional, default=False
+            If True, convert longitude from -180/+180 to 0-360, and roll the dataset to start at longitude 0
         
     Returns:
-    --------
-    xarray.Dataset or xarray.DataArray
-        Dataset with fixed coordinates
+        xarray.Dataset or xarray.DataArray
+            Dataset with fixed coordinates
     """
     if roll:
         # Find where longitude crosses from negative to positive (approx. where lon=0)
@@ -546,15 +560,13 @@ def compute_chunksize(zoom):
     which evenly divides npix since npix = 12 * 4^zoom and 4^9 divides 12 * 4^zoom
     for all zoom >= 8.
 
-    Parameters:
-    -----------
-    zoom : int
-        HEALPix zoom level (order). Determines resolution via nside = 2^zoom.
+    Args:
+        zoom : int
+            HEALPix zoom level (order). Determines resolution via nside = 2^zoom.
 
     Returns:
-    --------
-    int
-        Chunk size for the cell dimension.
+        int
+            Chunk size for the cell dimension.
     """
     # Zoom level below which all cells fit in one chunk
     start_split = 8
@@ -570,19 +582,17 @@ def optimize_healpix_chunks(total_cells, chunksize_cell='auto', logger=None):
     """
     Optimize chunking for HEALPix grids based on their hierarchical structure.
     
-    Parameters:
-    -----------
-    total_cells : int
-        Total number of HEALPix cells (npix)
-    chunksize_cell : int or 'auto', optional
-        Requested chunk size or 'auto' for automatic optimization
-    logger : logging.Logger, optional
-        Logger for debug information
+    Args:
+        total_cells : int
+            Total number of HEALPix cells (npix)
+        chunksize_cell : int or 'auto', optional
+            Requested chunk size or 'auto' for automatic optimization
+        logger : logging.Logger, optional
+            Logger for debug information
         
     Returns:
-    --------
-    int
-        Optimized chunk size for the cell dimension
+        int
+            Optimized chunk size for the cell dimension
     """
     
     # If a specific chunk size is requested (not 'auto'), return it directly

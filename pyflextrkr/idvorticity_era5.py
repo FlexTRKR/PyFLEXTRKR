@@ -1,3 +1,6 @@
+"""
+Step 1 for vorticity features in ERA5 data.
+"""
 import os
 import numpy as np
 import time

@@ -1,3 +1,6 @@
+"""
+Step 1 for MCS tracking: identify cold cloud features in brightness temperature and link them through precipitation features.
+"""
 import os
 import sys
 import logging
@@ -633,6 +636,16 @@ def idclouds_tbpf(
     return cloudid_outfile
 
 def get_length(var):
+    """
+    Length of a variable; 1 for a scalar.
+
+    Args:
+        var: any
+            List, array or scalar.
+
+    Returns:
+        length: int
+    """
     try:
         return len(var)
     except TypeError:

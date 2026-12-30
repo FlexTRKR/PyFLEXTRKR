@@ -35,6 +35,19 @@ from pyflextrkr.visualization import cell_map
 
 #-----------------------------------------------------------------------
 def parse_cmd_args(argv=None, legacy_name=None):
+    """
+    Define and read the command-line arguments of plot_cell_tracks.py.
+
+    Args:
+        argv: list of strings
+            Command-line arguments (default: None = sys.argv[1:]).
+        legacy_name: string
+            Name of the old script that calls this function; its defaults are then used (default: None).
+
+    Returns:
+        args_dict: dictionary
+            Settings from the command line.
+    """
     # Define and retrieve the command-line arguments...
     parser = argparse.ArgumentParser(
         description="Plot cell tracks on radar reflectivity snapshots for a user-defined subset domain."
@@ -78,7 +91,18 @@ def parse_cmd_args(argv=None, legacy_name=None):
 
 #-----------------------------------------------------------------------
 def parse_sites(values, option):
-    """The places of --city or --radar_site (NAME LON LAT, repeated) as a list of (name, lon, lat); none: an empty list."""
+    """
+    The places of --city or --radar_site (NAME LON LAT, repeated) as a list of (name, lon, lat); none: an empty list.
+
+    Args:
+        values: list
+            Values of the option, [name, lon, lat] for each place, or None.
+        option: string
+            Name of the option, for the error message.
+
+    Returns:
+        sites: list of tuples
+    """
     sites = []
     for name, lon, lat in values or []:
         try:

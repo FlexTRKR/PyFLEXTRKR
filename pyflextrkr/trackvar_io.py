@@ -48,6 +48,9 @@ def _epoch_seconds(values):
 
 
 class NetCDFFileSource:
+    """
+    A data source of the records of one variable in a set of netCDF files, in time order (parameters: __init__).
+    """
     def __init__(self, path, filebase, time_format="yyyymodd_hhmmss", varname="precipitation", time_varname=None,
                  start_basetime=None, end_basetime=None, scale=1.0, offset=0.0, time_dimname="time", subdir_format=None,
                  every_sec=None):
@@ -61,6 +64,7 @@ class NetCDFFileSource:
             start_basetime, end_basetime: only files inside this range [Epoch seconds] are listed (with
                 time_varname the files are filtered by the time of the file name when it can be parsed, so give margins).
             scale, offset: value = scale * data + offset.
+            time_dimname: name of the time dimension of the variable (default 'time').
             subdir_format: strftime pattern of the sub-folders of path that hold the files, e.g. '%Y%m%d' for one folder per
                 day (default None: the files are directly in path). Only the folders of the days in the time range are read.
                 Only with the time from the file name (time_varname None).
@@ -158,6 +162,9 @@ class NetCDFFileSource:
 
 
 class ZarrSource:
+    """
+    A data source of the records of one variable in a Zarr store, in time order (parameters: __init__).
+    """
     def __init__(self, path, varname="precipitation", time_varname="time", start_basetime=None, end_basetime=None,
                  scale=1.0, offset=0.0):
         """
@@ -271,6 +278,17 @@ def open_data_source(config, start_basetime=None, end_basetime=None):
     Without trackpcp_data_path (null or absent) the data are the pixel-level files of the run itself (pixeltracking_outpath, files named
     pixeltracking_filebase): the Tb+PF pixel files hold the precipitation (trackpcp_data_varname, default 'precipitation') at the times of the
     mask, so no second copy of the data is needed.
+
+    Args:
+        config: dictionary
+            Dictionary containing config parameters.
+        start_basetime: float
+            Start of the period [Epoch seconds] (default: None = no limit).
+        end_basetime: float
+            End of the period [Epoch seconds] (default: None = no limit).
+
+    Returns:
+        source: NetCDFFileSource or ZarrSource
     """
     path = config.get("trackpcp_data_path")
     from_pixel_files = path is None

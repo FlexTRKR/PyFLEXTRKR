@@ -1,3 +1,6 @@
+"""
+Helper functions for regridding with xESMF: grids, cell boundaries and weight files.
+"""
 import os
 import logging
 import numpy as np

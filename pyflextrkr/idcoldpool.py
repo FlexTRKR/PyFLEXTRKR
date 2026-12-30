@@ -1,3 +1,6 @@
+"""
+Step 1 for cold pools: identify cold pools in model output from the surface buoyancy.
+"""
 import os
 import sys
 import numpy as np

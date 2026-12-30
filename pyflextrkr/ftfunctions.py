@@ -1,3 +1,6 @@
+"""
+Functions on labeled features: sort and renumber, grow and separate, link through precipitation features, and periodic boundaries.
+"""
 import logging
 import numpy as np
 from collections import deque
@@ -944,6 +947,10 @@ def call_adjust_axis(extended_segments, fvar, config, padded_x, padded_y):
             2D numpy array of the original feature data.
         config: dictionary
             Dictionary containing config parameters.
+        padded_x: bool
+            True if the data are extended in x-direction.
+        padded_y: bool
+            True if the data are extended in y-direction.
 
     Returns:
         extended_segments: np.ndarray()

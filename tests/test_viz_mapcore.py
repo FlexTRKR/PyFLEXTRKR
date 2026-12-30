@@ -226,6 +226,18 @@ def test_figure_margins_of_a_short_figure_are_inches():
     assert mapcore.figure_margins([10., 3.7], update, 14)[1][0] > top
 
 
+
+def test_tight_margins_have_only_the_space_of_the_text():
+    update = dict(top=0.9, bottom=0.08)
+    # a tall figure too gets margins in inches, and the maps keep their size
+    size, (top, bottom) = mapcore.figure_margins([10., 12.], update, 10, tight=True)
+    assert top == pytest.approx(0.6) and bottom == pytest.approx((10 + 7) / 72. + 0.15)
+    assert size[1] == pytest.approx((0.9 - 0.08) * 12. + top + bottom, abs=0.01) and size[1] < 12.
+    # the gap between two maps is the same in inches for any map height, and larger for a larger font
+    assert mapcore.tight_hspace(4., 10) * 4. == pytest.approx(mapcore.tight_hspace(8., 10) * 8.)
+    assert mapcore.tight_hspace(4., 14) > mapcore.tight_hspace(4., 10)
+
+
 def test_panel_fractions_and_figure_size():
     w, h = mapcore.panel_fractions(1, 1, [1], [1], left=0.1, right=0.9, bottom=0.1, top=0.9)
     assert (w, h) == pytest.approx((0.8, 0.8))

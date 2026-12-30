@@ -1,3 +1,6 @@
+"""
+Step 3: assign track numbers to the linked features of the tracking period.
+"""
 import itertools
 import numpy as np
 import time

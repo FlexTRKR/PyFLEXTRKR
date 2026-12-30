@@ -1,3 +1,6 @@
+"""
+Remap HEALPix data to a latitude-longitude grid.
+"""
 
 import xarray as xr
 import pandas as pd
@@ -7,19 +10,17 @@ def remap_healpix_to_latlon_grid(ds_hp, latlon_filename, config):
     """
     Remap HEALPix data to a specified lat-lon grid.
     
-    Parameters
-    ----------
-    ds_hp : xarray.Dataset
-        Input Dataset in HEALPix format.
-    latlon_filename : str
-        Path to the netCDF file containing the target lat-lon grid.
-    config : dict
-        Configuration dictionary containing grid variable names.
+    Args:
+        ds_hp : xarray.Dataset
+            Input Dataset in HEALPix format.
+        latlon_filename : str
+            Path to the netCDF file containing the target lat-lon grid.
+        config : dict
+            Configuration dictionary containing grid variable names.
     
-    Returns
-    -------
-    ds_out : xarray.Dataset
-        Remapped Dataset on the lat-lon grid.
+    Returns:
+        ds_out : xarray.Dataset
+            Remapped Dataset on the lat-lon grid.
     """
 
     x_dimname = config.get("latlon_x_dimname", "x")

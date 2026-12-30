@@ -35,16 +35,22 @@ A global IR Tb 4-km to GPM IMERG 10-km weight file using conservative method can
 
 Modify the Bash shell script `regrid_global_ir_4km_to_10km.sh` to point to your weight file, the example shell script uses the E3SM unified software environment installed on NERSC, which has the command line tool `ncremap` for regridding.
 
-Make a list of files to regrid: `./make_regrid_list.sh`
+Set the season and the folders in `make_regrid_list.sh`, then make a list of files to regrid: `./make_regrid_list.sh`
 
-Submit the slurm job: `sbatch slurm_regrid_Summer.sh`
+This writes a task list with one command per file. Run the commands in parallel in a job on your system, for example with Task Farmer:
+
+```bash
+module load taskfarmer
+export THREADS=128
+runcommands.sh task_regrid_Summer.txt
+```
 
 ### 3. Combine regridded Tb and IMERG precipitation data
 
-Make a list of dates to combine the regridded Tb and IMERG data: 
+Set the dates and the path of `run_combine_ir_imerg.sh` in `make_combine_ir_imerg_list.py`, then make a list of dates to combine the regridded Tb and IMERG data:
 
 `python make_combine_ir_imerg_list.py Summer`
 
-Submit the slurm job: `sbatch slurm_combine_Summer.sh`
+Run the commands in `task_combine_Summer.txt` in the same way.
 
 Note that the Python code `combine_ir_imerg_global_byday.py` averages the 30-min GPM IMERG precipitation data to hourly, while retaining the two 30-min IR Tb data in the combined hourly files. This choice is made following our previous study [Feng et al. (2021) JGR](https://doi.org/10.1029/2020JD034202), and explained in issue [#82](https://github.com/FlexTRKR/PyFLEXTRKR/issues/82#issuecomment-1934696781).

@@ -76,6 +76,15 @@ def list_png_files(frames, pattern='*.png'):
     """
     PNG files from a directory (all pattern files in it, sorted), a glob pattern (sorted), a file, or a list of these: the
     files of a list are kept in the order given.
+
+    Args:
+        frames: string or list of strings
+            Directory, glob pattern, file, or a list of these.
+        pattern: string
+            File name pattern in a directory (default '*.png').
+
+    Returns:
+        files: list of strings
     """
     items = [frames] if isinstance(frames, (str, os.PathLike)) else list(frames)
     files = []
@@ -170,6 +179,12 @@ def make_gif(source, out_file, start=0.0, duration=None, fps=2, width=800, color
     reduced to a palette and the pixels are dithered.
 
     Args:
+        source: the video to read
+        out_file: the GIF to write
+        start: start of the part to use [s] (default 0)
+        duration: length of the part [s] (default None: to the end)
+        fps: frames per second (default 2)
+        width: largest width [pixels] (default 800)
         colors: number of colors of the palette (up to 256)
         dither: 'none' (default: the maps are made of flat colors, so dithering only adds dots to the colorbars and makes the file
             bigger, see docs/visualization/animations.md), 'bayer:bayer_scale=N' (a fixed pattern), 'sierra2_4a' and 'floyd_steinberg'
@@ -197,15 +212,55 @@ def make_gif(source, out_file, start=0.0, duration=None, fps=2, width=800, color
 
 #-----------------------------------------------------------------------
 def command_text(cmd):
-    """A command (list) as one line that can be pasted into a shell (double quotes keep the single quotes of the ffmpeg filters readable)."""
+    """
+    A command (list) as one line that can be pasted into a shell (double quotes keep the single quotes of the ffmpeg filters readable).
+
+    Args:
+        cmd: list
+            Command and its arguments.
+
+    Returns:
+        text: string
+    """
     def quote(arg):
+        """
+        One argument with the shell quotes that it needs.
+
+        Args:
+            arg: any
+                Argument of the command.
+
+        Returns:
+            text: string
+        """
         arg = str(arg)
         return f'"{arg}"' if "'" in arg and not any(c in arg for c in '"$`\\!') else shlex.quote(arg)
     return ' '.join(quote(c) for c in cmd)
 
 #-----------------------------------------------------------------------
 def plain_mp4_command(frames_glob, out_file, playback_fps=2, video_fps=None, crf=24, preset=None, width=1920):
-    """The ffmpeg command line (text) that makes the same mp4 from the PNG files `frames_glob` (a glob pattern), for reading and pasting."""
+    """
+    The ffmpeg command line (text) that makes the same mp4 from the PNG files `frames_glob` (a glob pattern), for reading and pasting.
+
+    Args:
+        frames_glob: string
+            Glob pattern of the PNG files.
+        out_file: string
+            Video to write.
+        playback_fps: float
+            PNG files per second (default 2).
+        video_fps: float
+            Frame rate of the video (default: None = automatic).
+        crf: int
+            Quality, lower is better (default 24).
+        preset: string
+            Encoder preset of ffmpeg (default: None = its default).
+        width: int
+            Largest width [pixels] (default 1920).
+
+    Returns:
+        command: string
+    """
     cmd = (f"ffmpeg -framerate {playback_fps:g} -pattern_type glob -i {shlex.quote(frames_glob)} -vf \"{scale_filter(width)}\" "
            f"-c:v libx264 -r {video_frame_rate(playback_fps, video_fps):g} -crf {crf} -pix_fmt yuv420p")
     if preset:
@@ -214,7 +269,30 @@ def plain_mp4_command(frames_glob, out_file, playback_fps=2, video_fps=None, crf
 
 #-----------------------------------------------------------------------
 def plain_gif_command(mp4_file, gif_file, start=0.0, duration=None, fps=2, width=800, colors=256, dither='none'):
-    """The ffmpeg command line (text) that makes the same GIF from the mp4 (palette 'global', as make_gif)."""
+    """
+    The ffmpeg command line (text) that makes the same GIF from the mp4 (palette 'global', as make_gif).
+
+    Args:
+        mp4_file: string
+            Video to read.
+        gif_file: string
+            GIF to write.
+        start: float
+            Start of the part to use [s] (default 0).
+        duration: float
+            Length of the part [s] (default: None = to the end).
+        fps: float
+            Frames per second of the GIF (default 2).
+        width: int
+            Largest width [pixels] (default 800).
+        colors: int
+            Number of colors (default 256).
+        dither: string
+            Dither option of ffmpeg paletteuse (default 'none').
+
+    Returns:
+        command: string
+    """
     vf = (f"fps={fps:g},scale='min({int(width)},iw)':-1:flags=lanczos,split[a][b];[a]palettegen=max_colors={int(colors)}:stats_mode=full[p];"
           f"[b][p]paletteuse=dither={dither}")
     cut = (f" -ss {start:g}" if start else '') + (f" -t {duration:g}" if duration is not None else '')
@@ -229,6 +307,36 @@ def make_animation(png_files, mp4_file, playback_fps=2, frame_stride=1, video_fp
     This is what the wrappers (visualization/make_*_animation.py) and visualization/pngs_to_animation.py run. The arguments
     are the settings of the module docstring; gif_fps None = playback_fps; gif_start and gif_duration [s] select the part of
     the mp4 that becomes the GIF (the first gif_duration seconds are the first gif_duration * playback_fps PNG files).
+
+    Args:
+        png_files: string or list of strings
+            Directory, glob pattern, file, or a list of these.
+        mp4_file: string
+            Video to write.
+        playback_fps: float
+            PNG files per second (default 2).
+        frame_stride: int
+            Use every n-th PNG file (default 1).
+        video_fps: float
+            Frame rate of the video (default: None = automatic).
+        video_quality: int
+            CRF of the video, lower is better (default 24).
+        output_width: int
+            Largest width of the video [pixels] (default 1920).
+        video_preset: string
+            Encoder preset of ffmpeg (default: None = its default).
+        gif_width: int
+            Largest width of the GIF [pixels] (default: None = no GIF).
+        gif_fps: float
+            Frames per second of the GIF (default: None = playback_fps).
+        gif_start: float
+            Start of the GIF in the video [s] (default 0).
+        gif_duration: float
+            Length of the GIF [s] (default: None = to the end).
+        gif_colors: int
+            Number of colors of the GIF (default 256).
+        gif_dither: string
+            Dither option of the GIF (default 'none').
 
     Returns:
         0 when everything was made, otherwise the return code of the failing ffmpeg command
@@ -263,7 +371,17 @@ def make_animation(png_files, mp4_file, playback_fps=2, frame_stride=1, video_fp
 
 #-----------------------------------------------------------------------
 def main(argv=None):
-    """Command line of visualization/pngs_to_animation.py: PNG files -> mp4 (and GIF), the settings of the wrappers."""
+    """
+    Command line of visualization/pngs_to_animation.py: PNG files -> mp4 (and GIF), the settings of the wrappers.
+
+    Args:
+        argv: list of strings
+            Command-line arguments (default: None = sys.argv[1:]).
+
+    Returns:
+        return_code: int
+            0 if everything was made.
+    """
     ap = argparse.ArgumentParser(
         description="Make an mp4 (and a GIF) from PNG files with the settings of the make_*_animation.py wrappers. "
                     "FRAMES is a directory (all its PNG files), a quoted glob pattern or a list of files, in time order; "

@@ -60,7 +60,7 @@ srun --ntasks=$ntasks --ntasks-per-node=$SLURM_NTASKS_PER_NODE \
 
 # Run Python
 cd /global/homes/f/feng045/program/PyFLEXTRKR-dev
-python ./runscripts/run_mcs_tbpf.py ./config/config_imerg_mcs_tbpf_example.yml $scheduler_file
+python ./runscripts/run_mcs_tbpf_unified.py ./config/config_imerg_mcs_tbpf_example.yml $scheduler_file
 
 # Clean up the scheduler
 echo "Cleaning up scheduler..."

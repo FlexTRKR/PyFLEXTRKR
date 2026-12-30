@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 r"""
-MCS tracking animation of the IMERG demo (config/demo_mcs_imerg.sh): Tb + precipitation of 2 days over South America on ONE
+MCS tracking animation of the IMERG demo (demos/demo_mcs_imerg.sh): Tb + precipitation of 2 days over South America on ONE
 panel (the MCS outlined by track), as an mp4 (and a GIF with --set gif_width=...). The figure size follows the shape of the map (no --extent and no --figsize
 needed): the map keeps its true shape and the colorbars have its height.
 
@@ -34,7 +34,7 @@ data_type = "tbpf"
 # The 2 days of the demo
 start_date = "2019-01-25T00"
 end_date = "2019-01-27T00"
-# The config file that config/demo_mcs_imerg.sh writes
+# The config file that demos/demo_mcs_imerg.sh writes
 # Another config file without editing this script: --set config_file=/path/to/config.yml
 config_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'config', 'config_mcs_demo.yml')
 time_format = 'yyyymodd_hhmmss'

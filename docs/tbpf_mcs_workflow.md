@@ -10,7 +10,7 @@ stitching is described in [stitching.md](stitching.md), the row tables in [rowst
 
 ## Which script, which MCS definition
 
-**Use `run_mcs_tbpf_unified.py` for new work.** It replaces the `run_mcs_tbpf*.py` scripts (they stay as they are for old workflows): the steps and
+**Use `run_mcs_tbpf_unified.py` for new work.** It replaces the `run_mcs_tbpf*.py` scripts, which are kept in `runscripts/legacy/` for old workflows: the steps and
 the outputs are the same, the differences between the old scripts are config keys. The one choice that changes the MCSs you get is the definition of
 the robust MCS, and it is a required key without a default, so it is always written down in the config:
 
@@ -41,7 +41,8 @@ start with a message that names both options, the old scripts each one replaces 
 | `run_mcs_tbpf_saag.py` | WRF preprocessing, MCSMIP definition, regridding of the mask | `robustmcs_definition: mcsmip`, `run_preprocess`, `run_regrid_mask` |
 | `run_mcs_tbpf_wrf.py` | WRF preprocessing, Feng21 definition, regridding of the mask | `robustmcs_definition: feng21`, `run_preprocess`, `run_regrid_mask` |
 | `run_mcs_tbpf_gpm.py` | the year added to `clouddata_path` and `tracking_outpath` in the script | `clouddata_subdir_format: '%Y'` and a `root_path` (or `tracking_path_name`) per year |
-| `run_mcs_tb.py`, `run_mcs_tbpfradar3d.py`, `run_mcs_tbpfradar3d_wrf.py` | Tb only, Tb + radar | not covered: they stay as they are |
+| `run_mcs_tbpfradar3d.py`, `run_mcs_tbpfradar3d_wrf.py` | Tb + 3D radar, Feng et al. (2019) definition | `robustmcs_definition: radar` ([tbradar_mcs_idc.md](tbradar_mcs_idc.md)) |
+| `run_mcs_tb.py` | Tb only | not covered: this script is still used (`runscripts/run_mcs_tb.py`) |
 
 ## The defaults of this workflow
 
@@ -58,25 +59,28 @@ start with a message that names both options, the old scripts each one replaces 
 
 ## Overview
 
-Every box is one kind of job or step; **click a step name** to open its source file (in the VS Code preview; GitHub does not make links in diagrams clickable, use the table below the diagram).
+Every box is one kind of job or step. The underlined step names link to their source files on GitHub (`main` branch).
 
 ```mermaid
-%%{init: {"theme": "base", "themeVariables": {"fontSize": "20px", "lineColor": "#4b5563", "primaryTextColor": "#111111", "edgeLabelBackground": "#ffffff"}, "flowchart": {"htmlLabels": true, "nodeSpacing": 40, "rankSpacing": 10, "padding": 22, "diagramPadding": 0, "curve": "basis", "wrappingWidth": 700, "subGraphTitleMargin": {"top": 2, "bottom": 4}}}}%%
+%%{init: {"theme": "base", "themeVariables": {"fontSize": "20px", "lineColor": "#4b5563", "primaryTextColor": "#111111", "edgeLabelBackground": "#ffffff"}, "flowchart": {"htmlLabels": true, "nodeSpacing": 40, "rankSpacing": 26, "padding": 22, "diagramPadding": 0, "curve": "basis", "wrappingWidth": 700, "subGraphTitleMargin": {"top": 4, "bottom": 18}}}}%%
 flowchart TB
   IN["<b>Input:</b> hourly Tb or OLR + precipitation files,<br/>or the raw model output (optional remap step)"]
   subgraph single["&nbsp;"]
     TITLE["<b style='font-size:20px;color:#111111'>Single-node: one job per month (multiple jobs, all at once)</b>"]
-    T1["track job<br/>month <b>1</b> (1 node)<br/>[<a href='../pyflextrkr/remap_driver.py' style='color:inherit;text-decoration:underline dotted'>remap</a>,]<br/><a href='../pyflextrkr/idfeature_driver.py' style='color:inherit;text-decoration:underline dotted'>idfeature</a>,<br/><a href='../pyflextrkr/tracksingle_driver.py' style='color:inherit;text-decoration:underline dotted'>tracksingle</a>,<br/><a href='../pyflextrkr/gettracks.py' style='color:inherit;text-decoration:underline dotted'>gettracks</a>"]
-    T2["track job<br/>month <b>2</b> (1 node)<br/>[<a href='../pyflextrkr/remap_driver.py' style='color:inherit;text-decoration:underline dotted'>remap</a>,]<br/><a href='../pyflextrkr/idfeature_driver.py' style='color:inherit;text-decoration:underline dotted'>idfeature</a>,<br/><a href='../pyflextrkr/tracksingle_driver.py' style='color:inherit;text-decoration:underline dotted'>tracksingle</a>,<br/><a href='../pyflextrkr/gettracks.py' style='color:inherit;text-decoration:underline dotted'>gettracks</a>"]
+    T1["track job<br/>month <b>1</b> (1 node)<br/>[<a href='https://github.com/FlexTRKR/PyFLEXTRKR/blob/main/pyflextrkr/remap_driver.py' target='_blank' style='text-decoration:underline dotted'><span style='color:#111111'>remap</span></a>,]<br/><a href='https://github.com/FlexTRKR/PyFLEXTRKR/blob/main/pyflextrkr/idfeature_driver.py' target='_blank' style='text-decoration:underline dotted'><span style='color:#111111'>idfeature</span></a>,<br/><a href='https://github.com/FlexTRKR/PyFLEXTRKR/blob/main/pyflextrkr/tracksingle_driver.py' target='_blank' style='text-decoration:underline dotted'><span style='color:#111111'>tracksingle</span></a>,<br/><a href='https://github.com/FlexTRKR/PyFLEXTRKR/blob/main/pyflextrkr/gettracks.py' target='_blank' style='text-decoration:underline dotted'><span style='color:#111111'>gettracks</span></a>"]
+    T2["track job<br/>month <b>2</b> (1 node)<br/>[<a href='https://github.com/FlexTRKR/PyFLEXTRKR/blob/main/pyflextrkr/remap_driver.py' target='_blank' style='text-decoration:underline dotted'><span style='color:#111111'>remap</span></a>,]<br/><a href='https://github.com/FlexTRKR/PyFLEXTRKR/blob/main/pyflextrkr/idfeature_driver.py' target='_blank' style='text-decoration:underline dotted'><span style='color:#111111'>idfeature</span></a>,<br/><a href='https://github.com/FlexTRKR/PyFLEXTRKR/blob/main/pyflextrkr/tracksingle_driver.py' target='_blank' style='text-decoration:underline dotted'><span style='color:#111111'>tracksingle</span></a>,<br/><a href='https://github.com/FlexTRKR/PyFLEXTRKR/blob/main/pyflextrkr/gettracks.py' target='_blank' style='text-decoration:underline dotted'><span style='color:#111111'>gettracks</span></a>"]
     DOTS["<b>...</b>"]
-    TN["track job<br/>month <b>N</b> (1 node)<br/>[<a href='../pyflextrkr/remap_driver.py' style='color:inherit;text-decoration:underline dotted'>remap</a>,]<br/><a href='../pyflextrkr/idfeature_driver.py' style='color:inherit;text-decoration:underline dotted'>idfeature</a>,<br/><a href='../pyflextrkr/tracksingle_driver.py' style='color:inherit;text-decoration:underline dotted'>tracksingle</a>,<br/><a href='../pyflextrkr/gettracks.py' style='color:inherit;text-decoration:underline dotted'>gettracks</a>"]
+    TN["track job<br/>month <b>N</b> (1 node)<br/>[<a href='https://github.com/FlexTRKR/PyFLEXTRKR/blob/main/pyflextrkr/remap_driver.py' target='_blank' style='text-decoration:underline dotted'><span style='color:#111111'>remap</span></a>,]<br/><a href='https://github.com/FlexTRKR/PyFLEXTRKR/blob/main/pyflextrkr/idfeature_driver.py' target='_blank' style='text-decoration:underline dotted'><span style='color:#111111'>idfeature</span></a>,<br/><a href='https://github.com/FlexTRKR/PyFLEXTRKR/blob/main/pyflextrkr/tracksingle_driver.py' target='_blank' style='text-decoration:underline dotted'><span style='color:#111111'>tracksingle</span></a>,<br/><a href='https://github.com/FlexTRKR/PyFLEXTRKR/blob/main/pyflextrkr/gettracks.py' target='_blank' style='text-decoration:underline dotted'><span style='color:#111111'>gettracks</span></a>"]
   end
-  subgraph multi["<b style='font-size:20px;color:#111111'>Multi-node: one stats job per chunk of months (1 job, 4 nodes for a year)</b>"]
-    ST["stats job per chunk of months<br/><a href='../runscripts/link_period_folders.py' style='color:inherit;text-decoration:underline dotted'>links</a>, <b><a href='../runscripts/stitch_tracknumbers.py' style='color:inherit;text-decoration:underline dotted'>stitch</a></b> track numbers"]
-    RW["<a href='../pyflextrkr/trackstats_driver.py' style='color:inherit;text-decoration:underline dotted'>trackstats</a>, <a href='../pyflextrkr/identifymcs_tb_rows.py' style='color:inherit;text-decoration:underline dotted'>identifymcs</a>,<br/><a href='../pyflextrkr/matchtbpf_rows.py' style='color:inherit;text-decoration:underline dotted'>matchpf</a>, <a href='../pyflextrkr/robustmcs_rows.py' style='color:inherit;text-decoration:underline dotted'>robustmcs</a><br/>(row tables)"]
-    PX["<a href='../pyflextrkr/mapfeature_rows.py' style='color:inherit;text-decoration:underline dotted'>mapfeature</a>, <a href='../pyflextrkr/movement_speed_rows.py' style='color:inherit;text-decoration:underline dotted'>speed</a><br/>pixel files, movement"]
-    OP["<b>optional:</b> <a href='../pyflextrkr/dense_netcdf_driver.py' style='color:inherit;text-decoration:underline dotted'>dense_netcdf</a> (on),<br/><a href='../pyflextrkr/rainmap_driver.py' style='color:inherit;text-decoration:underline dotted'>rainmap</a> (on), <a href='../pyflextrkr/trackpcp_driver.py' style='color:inherit;text-decoration:underline dotted'>trackpcp</a> (off)"]
-    OUT["<b>Final outputs</b><br/>stats/*.rows,<br/>stats/mcs_tracks_final_*.nc,<br/>mcstracking/*.nc,<br/>stats/monthly/*.nc"]
+  subgraph multi["&nbsp;"]
+    direction TB
+    TITLE2["<b style='font-size:20px;color:#111111'>Multi-node: one stats job per chunk of months<br/>(1 job, 4 nodes for a year)</b>"]
+    ST["stats job per chunk of months<br/><a href='https://github.com/FlexTRKR/PyFLEXTRKR/blob/main/runscripts/link_period_folders.py' target='_blank' style='text-decoration:underline dotted'><span style='color:#111111'>links</span></a>, <b><a href='https://github.com/FlexTRKR/PyFLEXTRKR/blob/main/runscripts/stitch_tracknumbers.py' target='_blank' style='text-decoration:underline dotted'><span style='color:#111111'>stitch</span></a></b> track numbers"]
+    RW["<a href='https://github.com/FlexTRKR/PyFLEXTRKR/blob/main/pyflextrkr/trackstats_driver.py' target='_blank' style='text-decoration:underline dotted'><span style='color:#111111'>trackstats</span></a>, <a href='https://github.com/FlexTRKR/PyFLEXTRKR/blob/main/pyflextrkr/identifymcs_tb_rows.py' target='_blank' style='text-decoration:underline dotted'><span style='color:#111111'>identifymcs</span></a>,<br/><a href='https://github.com/FlexTRKR/PyFLEXTRKR/blob/main/pyflextrkr/matchtbpf_rows.py' target='_blank' style='text-decoration:underline dotted'><span style='color:#111111'>matchpf</span></a>, <a href='https://github.com/FlexTRKR/PyFLEXTRKR/blob/main/pyflextrkr/robustmcs_rows.py' target='_blank' style='text-decoration:underline dotted'><span style='color:#111111'>robustmcs</span></a><br/>(row tables)"]
+    PX["<a href='https://github.com/FlexTRKR/PyFLEXTRKR/blob/main/pyflextrkr/mapfeature_rows.py' target='_blank' style='text-decoration:underline dotted'><span style='color:#111111'>mapfeature</span></a>, <a href='https://github.com/FlexTRKR/PyFLEXTRKR/blob/main/pyflextrkr/movement_speed_rows.py' target='_blank' style='text-decoration:underline dotted'><span style='color:#111111'>speed</span></a><br/>pixel files, movement"]
+    OP["<b>optional:</b> <a href='https://github.com/FlexTRKR/PyFLEXTRKR/blob/main/pyflextrkr/dense_netcdf_driver.py' target='_blank' style='text-decoration:underline dotted'><span style='color:#111111'>dense_netcdf</span></a> (on),<br/><a href='https://github.com/FlexTRKR/PyFLEXTRKR/blob/main/pyflextrkr/rainmap_driver.py' target='_blank' style='text-decoration:underline dotted'><span style='color:#111111'>rainmap</span></a> (on), <a href='https://github.com/FlexTRKR/PyFLEXTRKR/blob/main/pyflextrkr/trackpcp_driver.py' target='_blank' style='text-decoration:underline dotted'><span style='color:#111111'>trackpcp</span></a> (off)"]
+    OUT["<b>Final outputs</b><br/>stats/ (.rows and .nc)<br/>mcstracking/ (.nc)<br/>stats/monthly/ (.nc)"]
+    TITLE2 ~~~ ST
     ST --> RW --> PX --> OP --> OUT
   end
   IN ~~~ TITLE
@@ -90,16 +94,16 @@ flowchart TB
   DOTS ~~~ multi
   TN --> multi
   classDef cin fill:#e8e8e8,stroke:#334155,stroke-width:2px,color:#111111
-  classDef ctrack fill:#2b78d6,stroke:#1d4ed8,stroke-width:2px,color:#ffffff
+  classDef ctrack fill:#dbeafe,stroke:#1d4ed8,stroke-width:2px,color:#111111
   classDef cdots fill:none,stroke:none,color:#111111
-  classDef cstitch fill:#9a9994,stroke:#57534e,stroke-width:2px,color:#111111
-  classDef crows fill:#eea100,stroke:#b45309,stroke-width:2px,color:#111111
-  classDef cpix fill:#6250d7,stroke:#4338ca,stroke-width:2px,color:#ffffff
-  classDef copt fill:#24a6ad,stroke:#0e7490,stroke-width:2px,color:#111111
-  classDef cout fill:#47d45a,stroke:#15803d,stroke-width:2px,color:#111111
+  classDef cstitch fill:#e5e7eb,stroke:#57534e,stroke-width:2px,color:#111111
+  classDef crows fill:#fde68a,stroke:#b45309,stroke-width:2px,color:#111111
+  classDef cpix fill:#ede9fe,stroke:#4338ca,stroke-width:2px,color:#111111
+  classDef copt fill:#ccfbf1,stroke:#0e7490,stroke-width:2px,color:#111111
+  classDef cout fill:#bbf7d0,stroke:#15803d,stroke-width:2px,color:#111111
   class IN cin
   class T1,T2,TN ctrack
-  class DOTS,TITLE cdots
+  class DOTS,TITLE,TITLE2 cdots
   class ST cstitch
   class RW crows
   class PX cpix
@@ -110,7 +114,7 @@ flowchart TB
   linkStyle default stroke-width:3px
 ```
 
-The same steps as a table (the links work on GitHub and in VS Code). `identifymcs` to `speed` have a module for `stats_format: rows` (the default of the templates) and one for `stats_format: dense`; the other steps are the same in both.
+If a link in the diagram does not open in your viewer, use the table below: the same steps, with links that work on GitHub and in VS Code. `identifymcs` to `speed` have a module for `stats_format: rows` (the default of the templates) and one for `stats_format: dense`; the other steps are the same in both.
 
 | step | what it does | source (`stats_format: rows`) | flag | module of `stats_format: dense` |
 |---|---|---|---|---|

@@ -6,7 +6,7 @@ line [`visualization/pngs_to_animation.py`](../../visualization/pngs_to_animatio
 follow the wrapper of the CONUS tracking (`conus_tracking/visualizations/make_mcs_multicell_animation.py`).
 
 **Where the files go.** Without `fig_root`, `figdir` and `animation_dir` the PNG files and the animation (`{fig_basename}{start}_{end}.mp4` and `.gif`) go to
-`{root_path}/quicklooks_trackpaths/` of the tracking config file, next to the tracking output: the folder that the demo scripts (`config/demo_*.sh`) use for their
+`{root_path}/quicklooks_trackpaths/` of the tracking config file, next to the tracking output: the folder that the demo scripts (`demos/demo_*.sh`) use for their
 quicklooks, and the PNG file names are the same (`--figbasename` of the demo command = `fig_basename` of the wrapper), so a demo run and a wrapper run share the
 folder. If that folder cannot be written (the read-only outputs of someone else's run, as with the global V3 config of `make_mcs_animation.py`), the wrapper stops and asks for
 `fig_root`: `{fig_root}/quicklooks_{plot_type}_{data_type}/{year}/` for the PNG files of the MCS maps (`quicklooks_cell/` for the cell maps) and `{fig_root}/animations_.../` for the animation.

@@ -16,6 +16,6 @@ conda activate /global/common/software/m1867/python/flextrkr
 
 # Run Python
 cd /global/homes/f/feng045/program/PyFLEXTRKR-dev
-python ./runscripts/run_mcs_tbpf.py ./config/config_tgw_mcs_hist.yml
+python ./runscripts/run_mcs_tbpf_unified.py ./config/config_tgw_mcs_hist.yml
 
 date

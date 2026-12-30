@@ -1,3 +1,6 @@
+"""
+Step 7 of MCS tracking, definition `radar`: robust MCS from 3D radar precipitation features (dense statistics).
+"""
 import numpy as np
 import xarray as xr
 import os, shutil

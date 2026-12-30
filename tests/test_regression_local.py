@@ -9,7 +9,7 @@ Requirements
 - Set env variable PYFLEXTRKR_TEST_DATA to the root demo data directory.
   e.g.:  export PYFLEXTRKR_TEST_DATA=/pscratch/sd/f/feng045/demo
 
-- Run the demos first (bash config/demo_cell_nexrad.sh, etc.) to produce the
+- Run the demos first (bash demos/demo_cell_nexrad.sh, etc.) to produce the
   output files, THEN run these tests to validate them.
 
 - Marked with @pytest.mark.local so they are automatically skipped on

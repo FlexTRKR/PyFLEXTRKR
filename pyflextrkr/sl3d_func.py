@@ -1,3 +1,6 @@
+"""
+SL3D classification of 3D radar echo: convective, stratiform and anvil.
+"""
 import logging
 import numpy as np
 import math

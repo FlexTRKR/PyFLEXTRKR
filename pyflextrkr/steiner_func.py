@@ -1,3 +1,6 @@
+"""
+Steiner et al. (1995) classification of convective and stratiform echo, and expansion of the convective cores.
+"""
 import numpy as np
 from scipy import ndimage, signal
 from pyflextrkr.ft_utilities import local_min_npix
@@ -5,22 +8,24 @@ from pyflextrkr.ft_utilities import local_min_npix
 def background_intensity(refl, mask_goodvalues, dx, dy, bkg_rad, convolve_method):
     """
     Calculate background reflectivity intensity
-    ----------
-    refl: np.ndarray(float)
-        Radar reflectivity PPI (2D)
-    dx: float
-        Resolution on x-direction (meters)
-    dy: float
-        Resolution on y-direction (meters)
-    bkg_rad: float
-        Background radius value to calculate reflectivity intensity (meters)
-    convolve_method: string, optional
-        Choose which convolution method to use in Scipy: 'ndimage' (default), or 'signal'
 
-    Returns
-    ----------
-    refl_bkg: np.ndarray(2D)
-        Background reflectivity intensity.
+    Args:
+        refl: np.ndarray(float)
+            Radar reflectivity PPI (2D)
+        mask_goodvalues: np.ndarray
+            1 = valid pixel, 0 = missing (2D).
+        dx: float
+            Resolution on x-direction (meters)
+        dy: float
+            Resolution on y-direction (meters)
+        bkg_rad: float
+            Background radius value to calculate reflectivity intensity (meters)
+        convolve_method: string, optional
+            Choose which convolution method to use in Scipy: 'ndimage' (default), or 'signal'
+
+    Returns:
+        refl_bkg: np.ndarray(2D)
+            Background reflectivity intensity.
     """
 
     # Convert background bkg_radius to number of grid points
@@ -76,6 +81,20 @@ def peakedness(refl_bkg, mask_goodvalues, minZdiff, absConvThres):
     peakedness (or difference) has to be between a grid point's reflectivity
     and the background reflectivity in order for that grid point to be labeled
     convective
+
+    Args:
+        refl_bkg: np.ndarray
+            Background reflectivity (2D) [dBZ].
+        mask_goodvalues: np.ndarray
+            1 = valid pixel, 0 = missing (2D).
+        minZdiff: float
+            Peakedness at a background of 0 dBZ or less [dB].
+        absConvThres: float
+            Background reflectivity from which the peakedness is 0 [dBZ].
+
+    Returns:
+        peak: np.ndarray
+            Required difference between reflectivity and background [dB]; NaN at missing pixels.
     """
     
     peak = np.zeros(refl_bkg.shape)
@@ -106,6 +125,32 @@ def dilate_conv_rad(
     Higher background reflectivitives are expected to have larger convective
     influence on surrounding areas, so a larger convective radius would be
     prescribed
+
+    Args:
+        types_steiner: dictionary
+            Class codes; uses the key 'CONVECTIVE'.
+        refl_bkg: np.ndarray
+            Background reflectivity (2D) [dBZ].
+        sclass: np.ndarray
+            Convective/stratiform classification (2D).
+        score: np.ndarray
+            Convective core mask (2D), 1 = core.
+        dx: float
+            Resolution on x-direction (meters).
+        dy: float
+            Resolution on y-direction (meters).
+        mask_goodvalues: np.ndarray
+            1 = valid pixel, 0 = missing (2D).
+        mindBZuse: float
+            Upper limit of the lowest background reflectivity bin [dBZ].
+        maxConvRadius: int
+            Largest convective radius [km].
+        dBZforMaxConvRadius: float
+            Background reflectivity of the largest radius [dBZ].
+
+    Returns:
+        sclass_new: np.ndarray
+            Classification with the pixels around the cores set to convective.
     """
     
     # define the step function
@@ -161,27 +206,25 @@ def make_dilation_step_func(
     """
     Makes convective radius dilation step function (Fig. 6 in Steiner et al. 1995 JAM)
 
-    Parameters:
-    ===========
-    mindBZuse: float
-        Minimum background reflectivity bin value (default 25 dBZ)
-    dBZforMaxConvRadius: float
-        Maximum background reflectivity bin value (default 40 dbZ)
-    bkg_refl_increment: float
-        Background reflectivity step function bin increment (default 5 dB)
-    conv_rad_increment: float
-        Convective radius step function increment (default 1 km)
-    conv_rad_start: float
-        Convective radius step function start value (default 1 km)
-    maxConvRadius: float
-        Maximum convective radius to cap the step function (default 5 km)
+    Args:
+        mindBZuse: float
+            Minimum background reflectivity bin value (default 25 dBZ)
+        dBZforMaxConvRadius: float
+            Maximum background reflectivity bin value (default 40 dbZ)
+        bkg_refl_increment: float
+            Background reflectivity step function bin increment (default 5 dB)
+        conv_rad_increment: float
+            Convective radius step function increment (default 1 km)
+        conv_rad_start: float
+            Convective radius step function start value (default 1 km)
+        maxConvRadius: float
+            Maximum convective radius to cap the step function (default 5 km)
 
     Returns:
-    ===========
-    bkg_bin: ndarray
-        Background reflectivity bin values
-    conv_rad_bin: ndarray
-        Convective radius bin values
+        bkg_bin: ndarray
+            Background reflectivity bin values
+        conv_rad_bin: ndarray
+            Convective radius bin values
     """
 
     # Define background mean reflectivity step function bins
@@ -217,33 +260,31 @@ def mod_dilate_conv_rad(
     influence on surrounding areas, so a larger convective radius would be
     prescribed
 
-    Parameters:
-    ===========
-    types_steiner: dict
-        Steiner classification type value dictionary
-    refl_bkg: ndarray
-        Background mean reflectivity array
-    sclass: ndarray
-        Steiner convective/stratiform classification array
-    score: ndarray
-        Steiner convective core array, same size as scalss
-    mask_goodvalues: ndarray
-        Mask array to indicate good reflectivity values, same size as sclass
-    dx: float
-        Resolution on x-direction (meters)
-    dy: float
-        Resolution on y-direction (meters)
-    bkg_bin: ndarray (1D)
-        Background reflectivity bins for dilation step function
-    conv_rad_bin: ndarray (1D)
-        Convective radius bins for dilation step function
+    Args:
+        types_steiner: dict
+            Steiner classification type value dictionary
+        refl_bkg: ndarray
+            Background mean reflectivity array
+        sclass: ndarray
+            Steiner convective/stratiform classification array
+        score: ndarray
+            Steiner convective core array, same size as scalss
+        mask_goodvalues: ndarray
+            Mask array to indicate good reflectivity values, same size as sclass
+        dx: float
+            Resolution on x-direction (meters)
+        dy: float
+            Resolution on y-direction (meters)
+        bkg_bin: ndarray (1D)
+            Background reflectivity bins for dilation step function
+        conv_rad_bin: ndarray (1D)
+            Convective radius bins for dilation step function
 
     Returns:
-    ===========
-    sclass_new: ndarray <int>
-        Updated convective/Stratiform classification, same size as sclass.
-    score_dilate: ndarray <int>
-        Dilated convetive core, same size as sclass_new.
+        sclass_new: ndarray <int>
+            Updated convective/Stratiform classification, same size as sclass.
+        score_dilate: ndarray <int>
+            Dilated convetive core, same size as sclass_new.
     """
 
     # For pixel given a background reflectivity value, assign a convective radius expansion value
@@ -325,6 +366,32 @@ def mod_dilate_conv_rad_edt(
     negligible for contiguous radar domains.
 
     Parameters / Returns: identical to mod_dilate_conv_rad.
+
+    Args:
+        types_steiner: dictionary
+            Class codes; uses the key 'CONVECTIVE'.
+        refl_bkg: np.ndarray
+            Background reflectivity (2D) [dBZ].
+        sclass: np.ndarray
+            Convective/stratiform classification (2D).
+        score: np.ndarray
+            Convective core mask (2D), 1 = core.
+        mask_goodvalues: np.ndarray
+            1 = valid pixel, 0 = missing (2D).
+        dx: float
+            Resolution on x-direction (meters).
+        dy: float
+            Resolution on y-direction (meters).
+        bkg_bin: np.ndarray
+            Background reflectivity bin values (make_dilation_step_func).
+        conv_rad_bin: np.ndarray
+            Convective radius of each bin [km].
+
+    Returns:
+        sclass_new: np.ndarray
+            Classification with the pixels around the cores set to convective.
+        score_dilate: np.ndarray
+            Dilated convective core mask.
     """
     from scipy.ndimage import distance_transform_edt
 
@@ -367,18 +434,18 @@ def mod_dilate_conv_rad_edt(
 def label_cells(convmask, min_cellpix):
     """
     Labels convective cells, and returns sorted cell number arrays by size.
-    ----------
-    convmask: np.ndarray()
-        Binary convective mask array.
-    min_cellpix: float
-        Minimum number of pixel to count as a cell.
 
-    Returns
-    ----------
-    sortedlabelcell_number2d: np.ndarray(int)
-        Labeled cell number array in 2D.
-    sortedcell_npix: np.ndarray(int)
-        Number of pixels for each labeled cell in 1D.
+    Args:
+        convmask: np.ndarray()
+            Binary convective mask array.
+        min_cellpix: float
+            Minimum number of pixel to count as a cell.
+
+    Returns:
+        sortedlabelcell_number2d: np.ndarray(int)
+            Labeled cell number array in 2D.
+        sortedcell_npix: np.ndarray(int)
+            Number of pixels for each labeled cell in 1D.
     """
 
     # Create output arrays
@@ -450,6 +517,18 @@ def label_cells_fast(convmask, min_cellpix):
     np.bincount call, reducing O(ncells) Python iterations to O(1).
 
     Parameters / Returns: identical to label_cells.
+
+    Args:
+        convmask: np.ndarray
+            Binary convective mask (2D).
+        min_cellpix: int
+            Minimum number of pixels of a cell.
+
+    Returns:
+        sortedlabelcell_number2d: np.ndarray
+            Cell numbers sorted by size, 1 = largest.
+        sortedcell_npix: np.ndarray
+            Number of pixels of each cell.
     """
     sortedlabelcell_number2d = np.zeros(convmask.shape, dtype=int)
 
@@ -559,6 +638,24 @@ def expand_conv_core_fast(score, radii_expand, dx, dy, min_corenpix=1):
       (score_expand == 0), exactly matching the original mask= behaviour.
 
     Parameters / Returns: identical to expand_conv_core.
+
+    Args:
+        score: np.ndarray
+            Convective core array (2D).
+        radii_expand: np.ndarray
+            Radii to expand [km].
+        dx: float
+            Resolution on x-direction (meters).
+        dy: float
+            Resolution on y-direction (meters).
+        min_corenpix: int, optional
+            Minimum number of pixels to label a core (default 1).
+
+    Returns:
+        score_expand: np.ndarray
+            Expanded convective cores, numbered and sorted by size.
+        score_sorted: np.ndarray
+            Convective cores, numbered and sorted by size.
     """
     # Sort and renumber cores by size (identical to original)
     score_sorted, sortedcell_npix = label_cells_fast(score, min_corenpix)
@@ -618,6 +715,24 @@ def expand_conv_core_edt(score, radii_expand, dx, dy, min_corenpix=1):
     These are sub-pixel-wide boundaries; negligible for cell tracking.
 
     Parameters / Returns: identical to expand_conv_core and expand_conv_core_fast.
+
+    Args:
+        score: np.ndarray
+            Convective core array (2D).
+        radii_expand: np.ndarray
+            Radii to expand [km].
+        dx: float
+            Resolution on x-direction (meters).
+        dy: float
+            Resolution on y-direction (meters).
+        min_corenpix: int, optional
+            Minimum number of pixels to label a core (default 1).
+
+    Returns:
+        score_expand: np.ndarray
+            Expanded convective cores, numbered and sorted by size.
+        score_sorted: np.ndarray
+            Convective cores, numbered and sorted by size.
     """
     from scipy.ndimage import distance_transform_edt
 
@@ -649,21 +764,23 @@ def expand_conv_core(score, radii_expand, dx, dy, min_corenpix=1):
     """
     Expand convective cores outward to a set of specified radii sequentially.
     
-    Parameters:
-    ===========
-    score: ndarray
-        Convetive core array (2D array)
-    radii_expand: ndarray
-        Radii values to expand
-    min_corenpix: int, optional
-        Minimum number of pixels to label a core (default 1)
+    Args:
+        score: ndarray
+            Convetive core array (2D array)
+        radii_expand: ndarray
+            Radii values to expand
+        dx: float
+            Resolution on x-direction (meters).
+        dy: float
+            Resolution on y-direction (meters).
+        min_corenpix: int, optional
+            Minimum number of pixels to label a core (default 1)
 
     Returns:
-    ===========
-    score_expand: ndarray <int>
-        Expanded convetive core, numbered and sorted by size, same size as score
-    score_sorted: ndarray <int>
-        Convective core array, numbered and sorted by size, same size as score
+        score_expand: ndarray <int>
+            Expanded convetive core, numbered and sorted by size, same size as score
+        score_sorted: ndarray <int>
+            Convective core array, numbered and sorted by size, same size as score
     """
 
     # Sort and renumber the cores by size
@@ -730,39 +847,39 @@ def steiner_classification(
     2 = Stratiform
     3 = Convective
 
-    Parameters:
-    ===========
-    refl: ndarray
-        Reflectivity slice (2D Cartesion grid).
-    x: ndarray
-        x-coordinates
-    y: ndarray
-        y-coordinates
-    dx: float
-        Resolution on x-direction (meters)
-    dy: float
-        Resolution on y-direction (meters)
-    bkg_rad: float
-        Radius to calculate background reflectivity intensity (in meters).
-    minZdiff: float
-        Minimum reflectivity difference between grid point and background for the convecitve core cosine function
-    absConvThres: float
-    mindBZuse: float
-    maxConvRadius: float
-    dBZforMaxConvRadius: float
-    truncZconvThres: float
-        Reflectivity threshold to define convective core (Ze > truncZconvThres automatically convective)
-    weakEchoThres: float
-        Reflectivity threshold to define weak echo (Ze < weakEchoThres is weak echo)
-    convolve_method: string, optional
-        Choose which convolution method to use in Scipy: 'fft' (default), 'ndimage', or 'signal'
+    Args:
+        types_steiner: dictionary
+            Class codes of the classification.
+        refl: ndarray
+            Reflectivity slice (2D Cartesion grid).
+        x: ndarray
+            x-coordinates
+        y: ndarray
+            y-coordinates
+        dx: float
+            Resolution on x-direction (meters)
+        dy: float
+            Resolution on y-direction (meters)
+        bkg_rad: float
+            Radius to calculate background reflectivity intensity (in meters).
+        minZdiff: float
+            Minimum reflectivity difference between grid point and background for the convecitve core cosine function
+        absConvThres: float
+        mindBZuse: float
+        maxConvRadius: float
+        dBZforMaxConvRadius: float
+        truncZconvThres: float
+            Reflectivity threshold to define convective core (Ze > truncZconvThres automatically convective)
+        weakEchoThres: float
+            Reflectivity threshold to define weak echo (Ze < weakEchoThres is weak echo)
+        convolve_method: string, optional
+            Choose which convolution method to use in Scipy: 'fft' (default), 'ndimage', or 'signal'
 
     Returns:
-    ========
-    sclass: ndarray <int>
-        Convective/Stratiform classification, same size as refl.
-    score: ndarray <int>
-        Convetive Core, same size as refl. 
+        sclass: ndarray <int>
+            Convective/Stratiform classification, same size as refl.
+        score: ndarray <int>
+            Convetive Core, same size as refl. 
     """
 
     score = np.zeros(refl.shape, dtype=int)
@@ -868,59 +985,57 @@ def mod_steiner_classification(
     The convective radius dilation function is also modified to directly take in the background reflectivity 
     and convective radius step function for more flexibility.
 
-    Parameters:
-    ===========
-    types_steiner: dict
-        Steiner classification type value dictionary
-    refl: ndarray
-        Reflectivity array (2D Cartesion grid)
-    mask_goodvalues: ndarray
-        Mask array to indicate good reflectivity values, same size as sclass
-    dx: float
-        Resolution on x-direction (meters)
-    dy: float
-        Resolution on y-direction (meters)
-    bkg_rad: float
-        Radius to calculate background reflectivity intensity (in meters).
-    minZdiff: float
-        Minimum reflectivity difference between grid point and background for the convecitve core cosine function
-    absConvThres: float
-        Reflectivity threshold to define convective core in the core cosine function (the falloff point for the cosine curve)
-    truncZconvThres: float
-        Reflectivity threshold to define convective core (Ze > truncZconvThres automatically convective)
-    weakEchoThres: float
-        Reflectivity threshold to define weak echo (Ze < weakEchoThres is weak echo)
-    bkg_bin: ndarray (1D)
-        Background reflectivity bins for dilation step function
-    conv_rad_bin: ndarray (1D)
-        Convective radius bins for dilation step function
-    min_corearea: float, optional
-        Minimum area to keep a convective core (km^2) (default 1)
-    min_cellarea: float, optional
-        Minimum area to keep a convective cell (km^2) (default 0)
-    remove_smallcores: bool, optional
-        A flag to remove convective cores smaller than min_corearea (default True)
-    remove_smallcells: bool, optional
-        A flag to remove convective cells smaller than min_cellarea (default True)
-    return_diag: bool, optional
-        A flag to return more fields for diagnostic purpose (default False)
-    convolve_method: string, optional
-        Choose which convolution method to use in Scipy: 'fft' (default), 'ndimage', or 'signal'
-    dilate_method: string, optional
-        Convective radius dilation: 'orig' (default) or 'edt'
-    pixel_area: ndarray (2D), optional
-        Pixel area [km^2], same shape as refl (area_method 'latlon'). If given, min_corearea and min_cellarea are converted
-        to pixels per core/cell with the mean pixel area of that core/cell; None (default): with dx * dy for all.
-        The background and convective radii are still converted with dx and dy.
+    Args:
+        types_steiner: dict
+            Steiner classification type value dictionary
+        refl: ndarray
+            Reflectivity array (2D Cartesion grid)
+        mask_goodvalues: ndarray
+            Mask array to indicate good reflectivity values, same size as sclass
+        dx: float
+            Resolution on x-direction (meters)
+        dy: float
+            Resolution on y-direction (meters)
+        bkg_rad: float
+            Radius to calculate background reflectivity intensity (in meters).
+        minZdiff: float
+            Minimum reflectivity difference between grid point and background for the convecitve core cosine function
+        absConvThres: float
+            Reflectivity threshold to define convective core in the core cosine function (the falloff point for the cosine curve)
+        truncZconvThres: float
+            Reflectivity threshold to define convective core (Ze > truncZconvThres automatically convective)
+        weakEchoThres: float
+            Reflectivity threshold to define weak echo (Ze < weakEchoThres is weak echo)
+        bkg_bin: ndarray (1D)
+            Background reflectivity bins for dilation step function
+        conv_rad_bin: ndarray (1D)
+            Convective radius bins for dilation step function
+        min_corearea: float, optional
+            Minimum area to keep a convective core (km^2) (default 1)
+        min_cellarea: float, optional
+            Minimum area to keep a convective cell (km^2) (default 0)
+        remove_smallcores: bool, optional
+            A flag to remove convective cores smaller than min_corearea (default True)
+        remove_smallcells: bool, optional
+            A flag to remove convective cells smaller than min_cellarea (default True)
+        return_diag: bool, optional
+            A flag to return more fields for diagnostic purpose (default False)
+        convolve_method: string, optional
+            Choose which convolution method to use in Scipy: 'fft' (default), 'ndimage', or 'signal'
+        dilate_method: string, optional
+            Convective radius dilation: 'orig' (default) or 'edt'
+        pixel_area: ndarray (2D), optional
+            Pixel area [km^2], same shape as refl (area_method 'latlon'). If given, min_corearea and min_cellarea are converted
+            to pixels per core/cell with the mean pixel area of that core/cell; None (default): with dx * dy for all.
+            The background and convective radii are still converted with dx and dy.
 
     Returns:
-    ===========
-    sclass_new: ndarray <int>
-        Convective/Stratiform classification, same size as refl
-    score: ndarray <int>
-        Convective core array, same size as refl
-    score_dilate: ndarray <int>
-        Dilated convetive core, same size as refl
+        sclass_new: ndarray <int>
+            Convective/Stratiform classification, same size as refl
+        score: ndarray <int>
+            Convective core array, same size as refl
+        score_dilate: ndarray <int>
+            Dilated convetive core, same size as refl
     """
     # Calculate background reflectivity
     refl_bkg = background_intensity(refl, mask_goodvalues, dx, dy, bkg_rad, convolve_method=convolve_method)

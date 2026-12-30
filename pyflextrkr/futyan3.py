@@ -1,4 +1,31 @@
+"""
+Cloud identification with brightness temperature thresholds.
+"""
 def futyan3(ir, pixel_radius, tb_threshs, area_thresh, warmanvilexpansion, pixel_area=None):
+    """
+    Identify cold cloud features with brightness temperature thresholds and remove the ones that are too small.
+
+    Pixels colder than the cold anvil threshold that touch each other are one feature. The features are sorted by area, the largest first.
+
+    Args:
+        ir: np.ndarray
+            Brightness temperature (2D) [K].
+        pixel_radius: float
+            Pixel size [km].
+        tb_threshs: list of 4 floats
+            Thresholds of the core, cold anvil, warm anvil and cloud [K].
+        area_thresh: float
+            A feature must be larger than this area [km^2].
+        warmanvilexpansion: int
+            1: grow the features into the warm anvil; 0: do not.
+        pixel_area: float or np.ndarray
+            Area of the pixels [km^2] (default: None = pixel_radius^2).
+
+    Returns:
+        clouds: dictionary
+            Number of clouds, number of core, cold anvil and warm anvil pixels of each cloud, and the maps of the cloud number
+            and cloud type. None if there is no cloud.
+    """
     ######################################################################
     # Import modules
     import numpy as np

@@ -9,7 +9,20 @@ import pandas as pd
 
 #-----------------------------------------------------------------------
 def get_data_extent(ds, lon_name='longitude', lat_name='latitude'):
-    """Map extent [lonmin, lonmax, latmin, latmax] of the data of an open pixel-level file."""
+    """
+    Map extent [lonmin, lonmax, latmin, latmax] of the data of an open pixel-level file.
+
+    Args:
+        ds: xarray Dataset
+            Open pixel-level file.
+        lon_name: string
+            Longitude variable (default 'longitude').
+        lat_name: string
+            Latitude variable (default 'latitude').
+
+    Returns:
+        extent: list of 4 floats
+    """
     lonmin = ds[lon_name].min().item()
     lonmax = ds[lon_name].max().item()
     latmin = ds[lat_name].min().item()
@@ -29,6 +42,8 @@ def find_subset_window(ds, ref_varname, map_extent, lon_name='longitude', lat_na
         ds: xarray Dataset, an open pixel-level file
         ref_varname: string, a variable of the file with the (time,) y, x dimensions
         map_extent: list [lonmin, lonmax, latmin, latmax]
+        lon_name: longitude variable (default 'longitude')
+        lat_name: latitude variable (default 'latitude')
         cartesian: bool, the coordinates are x/y of a domain without a map (no longitude normalization)
 
     Returns:

@@ -15,6 +15,19 @@ def _old_map_style(land, border, state, river):
     """
     The map-feature style of an old script as defaults of the options --<feature>_color and --<feature>_linewidth. Every
     map has the same default style now (gray, 0.8 points), so the old scripts give theirs. Each argument is (color, line width).
+
+    Args:
+        land: tuple
+            Color and line width of the coastlines.
+        border: tuple
+            Color and line width of the country borders.
+        state: tuple
+            Color and line width of the state borders.
+        river: tuple
+            Color and line width of the rivers.
+
+    Returns:
+        style: dictionary
     """
     style = {}
     for name, (color, linewidth) in zip(('land', 'border', 'state', 'river'), (land, border, state, river)):
@@ -96,7 +109,16 @@ def defaults(name):
 
 #-----------------------------------------------------------------------
 def announce(name):
-    """One line on stderr: the old script has moved, and the command of the new script."""
+    """
+    One line on stderr: the old script has moved, and the command of the new script.
+
+    Args:
+        name: string
+            Name of the old script.
+
+    Returns:
+        None
+    """
     entry = LEGACY[name]
     print(f"NOTE: Analysis/{name}.py has moved to visualization/{entry['script']} ({entry['options']}); "
           f"this command still works with the defaults of the old script.", file=sys.stderr)

@@ -1,3 +1,6 @@
+"""
+Step 7 of MCS tracking, definition `mcsmip`: robust MCS from fixed precipitation feature thresholds (dense statistics).
+"""
 import numpy as np
 import xarray as xr
 import os

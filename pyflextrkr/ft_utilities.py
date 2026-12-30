@@ -1,3 +1,6 @@
+"""
+Utility functions: read the config file, set up logging, find input files by time, and handle calendars, pixel areas and subsets.
+"""
 import numpy as np
 import os, fnmatch, sys, glob, socket, uuid, warnings
 import datetime, calendar, time, cftime
@@ -779,6 +782,14 @@ def subset_ds_geolimit(
             Input Xarray DataSet.
         config: dictionary
             Dictionary containing config parameters.
+        x_coordname: string
+            Name of the x coordinate (default: None = from config).
+        y_coordname: string
+            Name of the y coordinate (default: None = from config).
+        x_dimname: string
+            Name of the x dimension (default: None = from config).
+        y_dimname: string
+            Name of the y dimension (default: None = from config).
 
     Returns:
         ds_out: Xarray DataSet

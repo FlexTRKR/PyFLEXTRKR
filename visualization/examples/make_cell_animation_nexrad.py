@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 r"""
-Convective cell tracking animation of the NEXRAD demo (config/demo_cell_nexrad.sh): composite reflectivity of the KHGX radar (Houston,
+Convective cell tracking animation of the NEXRAD demo (demos/demo_cell_nexrad.sh): composite reflectivity of the KHGX radar (Houston,
 7 August 2014, 12-15 UTC) with the cell outlines, track paths, cell numbers, the radar range rings and azimuth lines, the coastline and the
 state borders, as an mp4 (and a GIF with --set gif_width=...).
 
@@ -41,7 +41,7 @@ from pyflextrkr.visualization.cell_animation import main
 # Period of the demo (5-minute NEXRAD volumes)
 start_date = "2014-08-07T12:00"
 end_date = "2014-08-07T15:00"
-# The config file that config/demo_cell_nexrad.sh writes
+# The config file that demos/demo_cell_nexrad.sh writes
 # Another config file without editing this script: --set config_file=/path/to/config.yml
 config_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'config', 'config_cell_demo.yml')
 time_format = 'yyyymodd_hhmmss'

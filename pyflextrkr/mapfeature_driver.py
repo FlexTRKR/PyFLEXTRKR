@@ -1,3 +1,6 @@
+"""
+Map the track numbers to the pixel-level files, in parallel.
+"""
 import os
 import sys
 import logging

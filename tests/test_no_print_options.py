@@ -12,7 +12,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def test_no_module_prints_whole_arrays():
-    files = glob.glob(os.path.join(REPO, 'pyflextrkr', '*.py')) + glob.glob(os.path.join(REPO, 'runscripts', '*.py'))
+    files = glob.glob(os.path.join(REPO, 'pyflextrkr', '*.py')) + glob.glob(os.path.join(REPO, 'runscripts', '**', '*.py'), recursive=True)
     assert len(files) > 50
     bad = [os.path.relpath(f, REPO) for f in files if 'set_printoptions' in open(f, encoding='utf-8').read()]
     assert not bad, f'np.set_printoptions is set in {bad}'

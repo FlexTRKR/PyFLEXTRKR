@@ -1,3 +1,6 @@
+"""
+Step 7 of MCS tracking, definition `feng21`: robust MCS from precipitation feature thresholds that depend on the lifetime (dense statistics).
+"""
 import numpy as np
 import xarray as xr
 import os, shutil

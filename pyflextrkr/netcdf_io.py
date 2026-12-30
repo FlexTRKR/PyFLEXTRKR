@@ -1,3 +1,6 @@
+"""
+Write the feature identification files of the feature types to netCDF.
+"""
 import time
 import numpy as np
 import xarray as xr
@@ -41,6 +44,38 @@ def write_cloudid_tb(
             ds_pass: Xarray Dataset [y, x] (additional input variables copied to the output)
             missing_sources: string (names of the input_sources without a file at this time)
 
+    Args:
+        cloudid_outfile: string
+            File to write.
+        file_basetime: np.ndarray
+            Epoch time of the file [s].
+        file_datestring: string
+            Date of the file.
+        file_timestring: string
+            Time of the file.
+        out_lat: np.ndarray
+            Latitude (2D).
+        out_lon: np.ndarray
+            Longitude (2D).
+        out_ir: np.ndarray
+            Brightness temperature [K].
+        cloudtype: np.ndarray
+            Cloud type number of each pixel.
+        convcold_cloudnumber: np.ndarray
+            Number of the cloud (core and cold anvil) of each pixel.
+        cloudnumber: np.ndarray
+            Number of the cloud (core, cold and warm anvil) of each pixel.
+        nclouds: int
+            Number of clouds.
+        ncorecoldpix: np.ndarray
+            Number of core and cold anvil pixels of each cloud.
+        cloudtb_threshs: list
+            Brightness temperature thresholds [K].
+        config: dictionary
+            Dictionary containing config parameters.
+
+    Returns:
+        None
     """
     feature_varname = config.get("feature_varname", "feature_number")
     nfeature_varname = config.get("nfeature_varname", "nfeatures")

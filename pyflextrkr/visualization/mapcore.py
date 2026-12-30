@@ -93,6 +93,19 @@ def make_projection(name, central_longitude=None, central_latitude=None, standar
     Make a cartopy projection. Only the parameters that are given (not None) are passed on, the others are the cartopy
     defaults of that projection. A parameter that the projection does not accept is an error (it would otherwise be
     silently ignored).
+
+    Args:
+        name: string
+            Name of the projection, e.g. 'Robinson'.
+        central_longitude: float
+            Central longitude [degree] (default: None).
+        central_latitude: float
+            Central latitude [degree] (default: None).
+        standard_parallels: list of floats
+            Standard parallels [degree] (default: None).
+
+    Returns:
+        projection: cartopy projection
     """
     key = projection_key(name)
     cls, accepted = PROJECTIONS[key]
@@ -328,6 +341,16 @@ def keep_colorbar_text_inside(fig, pairs, orientation, spacing_auto=True, pad=4.
     gap_f = gap / 72.0 / width_in
 
     def text_box(cax):
+        """
+        Box around a colorbar and its text, in fractions of the figure.
+
+        Args:
+            cax: matplotlib Axes
+                Axes of the colorbar.
+
+        Returns:
+            box: matplotlib Bbox
+        """
         return to_fig.transform_bbox(cax.get_tightbbox(renderer))
 
     # 1. colorbars side by side: the second one starts after the text of the first one
@@ -406,6 +429,13 @@ def extent_aspect(map_extent):
     """
     Height / width of a lon/lat box in degrees (the longitude span is taken modulo 360, so a box that crosses the
     dateline or is given in 0-360 notation works). This is the figure aspect used by the original scripts.
+
+    Args:
+        map_extent: list
+            [lonmin, lonmax, latmin, latmax].
+
+    Returns:
+        aspect: float
     """
     lon_span = (map_extent[1] - map_extent[0]) % 360 or 360
     lat_span = map_extent[3] - map_extent[2]
@@ -423,6 +453,7 @@ def projected_aspect(proj, map_extent, lat_range=None, npts=100):
         proj: cartopy projection of the axes
         map_extent: list [lonmin, lonmax, latmin, latmax]
         lat_range: (lat_min, lat_max), optional
+        npts: number of points on each edge of the box (default 100)
     """
     src = ccrs.PlateCarree(central_longitude=0)
     lat0, lat1 = (map_extent[2], map_extent[3]) if lat_range is None else lat_range
@@ -455,6 +486,25 @@ def panel_fractions(nrows, ncols, height_ratios, width_ratios, row=0, col=0, **g
     Width and height of one cell of a GridSpec as fractions of the figure (the layout arguments are those of
     gridspec.GridSpec and gs.update: left, right, bottom, top, wspace, hspace). The plot functions and the figure size
     use the same numbers, so the map axes get the aspect that was asked for.
+
+    Args:
+        nrows: int
+            Number of rows.
+        ncols: int
+            Number of columns.
+        height_ratios: list
+            Relative heights of the rows.
+        width_ratios: list
+            Relative widths of the columns.
+        row: int
+            Row of the cell (default 0).
+        col: int
+            Column of the cell (default 0).
+        **gs_adjust: float
+            left, right, bottom, top, wspace, hspace of the GridSpec.
+
+    Returns:
+        width, height: float
     """
     fig = Figure(figsize=(1, 1))
     gs = gridspec.GridSpec(nrows, ncols, figure=fig, height_ratios=height_ratios, width_ratios=width_ratios, **gs_adjust)
@@ -466,6 +516,19 @@ def figsize_for_aspect(figsize_x, aspect_yx, panel_w, panel_h):
     """
     Figure size [width, height] in inches such that a panel that is panel_w wide and panel_h high (fractions of the
     figure, see panel_fractions) has the height / width ratio aspect_yx.
+
+    Args:
+        figsize_x: float
+            Width of the figure [inches].
+        aspect_yx: float
+            Height / width of the panel.
+        panel_w: float
+            Width of the panel, fraction of the figure.
+        panel_h: float
+            Height of the panel, fraction of the figure.
+
+    Returns:
+        figsize: list of 2 floats
     """
     return [float(figsize_x), float(round(figsize_x * aspect_yx * panel_w / panel_h, 2))]
 
@@ -475,11 +538,20 @@ def min_figure_height(fontsize, top_margin):
     Smallest height [inches] of a figure whose top margin (the fraction of the height above the maps) has room for the
     title of the figure (1.5 x fontsize) and the title of the map (1.2 x fontsize), with their spacing (0.15 inch). A map much
     wider than high (a global map between 60S and 60N) would otherwise get such a short figure that the two titles overlap.
+
+    Args:
+        fontsize: float
+            Font size [points].
+        top_margin: float
+            Fraction of the figure height above the maps.
+
+    Returns:
+        height: float
     """
     return (0.045 * fontsize + 0.15) / top_margin
 
 #-----------------------------------------------------------------------
-def figure_margins(figsize, update, fontsize):
+def figure_margins(figsize, update, fontsize, tight=False):
     """
     A map much wider than high (the 60S-60N band of the globe, the Sahel) gives a short figure, and the margins of the layout
     above and below the maps, fractions of the figure height, are then too small for the title of the figure (1.5 x fontsize),
@@ -490,6 +562,7 @@ def figure_margins(figsize, update, fontsize):
         figsize: [width, height] in inches, from the shape of the map and the margins of the layout
         update: the layout, a dictionary with 'top' and 'bottom' (fractions of the figure height)
         fontsize: font size of the titles and labels
+        tight: True: margins in inches for a figure of any height, only as large as the titles and labels need (default False)
 
     Returns:
         figsize [width, height], and the margins (top, bottom) in inches for figure_layout (None: the margins of the layout
@@ -497,21 +570,66 @@ def figure_margins(figsize, update, fontsize):
     """
     width, height = figsize
     top_in = 0.045 * fontsize + 0.15
-    if (1.0 - update['top']) * height >= top_in:
+    labels_in = (fontsize + 7.0) / 72.0 + 0.15                    # the longitude labels below a map
+    if tight:
+        # the space that the text needs, not a fraction of the height
+        bottom_in = labels_in
+    elif (1.0 - update['top']) * height >= top_in:
         return figsize, None
-    bottom_in = max(update['bottom'] * height, (fontsize + 7.0) / 72.0 + 0.15)
+    else:
+        bottom_in = max(update['bottom'] * height, labels_in)
     content = (update['top'] - update['bottom']) * height          # the maps, the gaps between them, the colorbars below them
     return [width, round(content + top_in + bottom_in, 2)], (top_in, bottom_in)
 
 #-----------------------------------------------------------------------
+def tight_hspace(map_height, fontsize):
+    """
+    The gap between two maps, one above the other, that has just enough room for the longitude labels of the upper map and the title of the
+    lower map (1.2 x fontsize).
+
+    Args:
+        map_height: float
+            Height of one map [inches].
+        fontsize: float
+            Font size of the titles and labels [points].
+
+    Returns:
+        hspace: float
+            The gap as a fraction of the map height (hspace of a GridSpec).
+    """
+    labels_in = (fontsize + 7.0) / 72.0 + 0.05
+    title_in = (1.2 * fontsize + 6.0) / 72.0 + 0.05
+    return (labels_in + title_in) / map_height
+
+#-----------------------------------------------------------------------
 def norm_lon(lon):
-    """Longitude in -180..180 (works for scalars and arrays, any input convention)."""
+    """
+    Longitude in -180..180 (works for scalars and arrays, any input convention).
+
+    Args:
+        lon: float or array-like
+            Longitude [degree].
+
+    Returns:
+        lon: float or np.ndarray
+    """
     return ((np.asarray(lon, dtype=float) + 180.0) % 360.0) - 180.0
 
 #-----------------------------------------------------------------------
 def in_map_extent(lon, lat, map_extent):
     """
     Check if a location is within the map extent (dateline-safe longitude check, strict latitude limits).
+
+    Args:
+        lon: float
+            Longitude [degree].
+        lat: float
+            Latitude [degree].
+        map_extent: list
+            [lonmin, lonmax, latmin, latmax].
+
+    Returns:
+        inside: bool
     """
     # Normalize to 0-360 for dateline-safe lon check
     _lon_norm = lon % 360
@@ -525,7 +643,16 @@ def in_map_extent(lon, lat, map_extent):
 
 #-----------------------------------------------------------------------
 def _continuous_lon(lon):
-    """Longitudes [degree] without the jump of 360 degrees at the dateline (they can pass 180)."""
+    """
+    Longitudes [degree] without the jump of 360 degrees at the dateline (they can pass 180).
+
+    Args:
+        lon: array-like
+            Longitudes in the order of the line [degree].
+
+    Returns:
+        lon: np.ndarray
+    """
     return np.rad2deg(np.unwrap(np.deg2rad(lon)))
 
 #-----------------------------------------------------------------------

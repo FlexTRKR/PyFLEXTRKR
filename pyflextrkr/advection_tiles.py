@@ -1,3 +1,6 @@
+"""
+Estimate the advection of features between consecutive times by cross-correlation, for the whole domain or in tiles.
+"""
 import sys
 import numpy as np
 import xarray as xr
@@ -87,12 +90,14 @@ def movement_of_storm_fft(
             Grid spacing in y-direction [km]
         config: dictionary
             Dictionary containing config parameters
+        plot_subplots: bool
+            Plot the fields of each tile, for debugging (default False).
 
     Returns:
-        y_lag: int
-            Advection in x-direction [number of grids]
-        x_lag: int
-            Advection in y-direction [number of grids]
+        y_lag: np.ndarray
+            Advection of each tile in y-direction [number of grids]
+        x_lag: np.ndarray
+            Advection of each tile in x-direction [number of grids]
     """
     logger = logging.getLogger(__name__)
 
@@ -206,7 +211,19 @@ def movement_of_storm_fft(
 def movement_of_storm_fft_l(
     filenames, dx, dy, config,
 ):
-    """This just exists to make parallelism easier"""
+    """
+    This just exists to make parallelism easier
+
+    Args:
+        filenames: list of 2 strings
+            Files at the current time and at the next time.
+        dx: float
+            Grid spacing in x-direction [km].
+        dy: float
+            Grid spacing in y-direction [km].
+        config: dictionary
+            Dictionary containing config parameters.
+    """
     dset_1 = xr.open_dataset(filenames[0])
     dset_2 = xr.open_dataset(filenames[1])
 

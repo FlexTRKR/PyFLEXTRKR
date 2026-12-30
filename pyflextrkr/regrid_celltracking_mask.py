@@ -1,3 +1,6 @@
+"""
+Regrid the cell track masks from a coarser grid back to the native grid.
+"""
 import os
 import sys
 import time
