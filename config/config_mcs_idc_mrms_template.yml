@@ -15,6 +15,7 @@ run_matchpf: True
 run_robustmcs: True
 run_mapfeature: True
 run_speed: True
+run_trajectory: False        # smooth trajectories that stay close to the masks (ccs_lat_track, pf_lat_track, ...; docs/trajectory.md)
 run_dense_netcdf: True       # the dense [tracks, times] netCDF file of the final statistics (mcs_tracks_final_<dates>.nc), next to the row tables
 run_monthly_stats: True      # monthly maps of the MCS and IDC precipitation and track statistics
 skip_completed_steps: False

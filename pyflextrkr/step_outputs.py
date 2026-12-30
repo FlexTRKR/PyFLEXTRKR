@@ -40,7 +40,7 @@ from pyflextrkr.rowstats import stats_exists
 from pyflextrkr.step_timing import timed_step
 
 STEPS = ("idfeature", "tracksingle", "gettracks", "trackstats", "identifymcs", "matchpf", "robustmcs", "regionprops", "mapfeature",
-         "speed", "dense_netcdf", "rainmap", "monthly_stats", "trackpcp", "preprocess", "remap", "remap_healpix", "regrid_mask")
+         "speed", "trajectory", "dense_netcdf", "rainmap", "monthly_stats", "trackpcp", "preprocess", "remap", "remap_healpix", "regrid_mask")
 
 
 def track_file_name(new_basetime, filebase="track_"):
@@ -962,6 +962,37 @@ def _check_unchecked(config, strict):
     return (not strict), "its outputs are not checked"
 
 
+def _check_trajectory(config, strict):
+    """
+    The smooth trajectories (pyflextrkr/trajectory.py): the final statistics have the variables of every mask.
+
+    Args:
+        config: dictionary
+            Loaded config of the run.
+        strict: bool
+            Not used: the question "can the step be skipped" and the check after the step are the same.
+
+    Returns:
+        ok: bool
+            True if the outputs pass the check.
+        message: string
+            What was found (shown in the log).
+    """
+    from pyflextrkr.trajectory import _statistics_path, output_names, trajectory_masks
+    path, rows = _statistics_path(config)
+    ds, message = _open_rows(path) if rows else _open(path)
+    if ds is None:
+        return False, message
+    if rows:
+        names = set(ds.meta["vars_2d"])
+    else:
+        with ds:
+            names = set(ds.variables)
+    missing = [v for name in trajectory_masks(config) for v in output_names(name) if v not in names]
+    return not missing, f"variables {missing} are missing" if missing else "all the trajectory variables are in the file"
+
+
+CHECKS["trajectory"] = _check_trajectory
 CHECKS["dense_netcdf"] = _check_dense_netcdf
 CHECKS_TBPF = {"identifymcs": _check_identifymcs_tb, "matchpf": _check_matchpf, "robustmcs": _check_robustmcs, "rainmap": _check_rainmap,
                "monthly_stats": _check_monthly_stats, "dense_netcdf": _check_dense_netcdf, "remap": _check_remap, "preprocess": _check_unchecked, "remap_healpix": _check_unchecked,
@@ -1064,8 +1095,8 @@ def run_step(step, config, state, func, client=None, **kwargs):
     return result
 
 
-STEPS_AFTER_TRACKSTATS = ("identifymcs", "matchpf", "robustmcs", "regionprops", "mapfeature", "speed", "dense_netcdf", "rainmap", "monthly_stats",
-                          "trackpcp",
+STEPS_AFTER_TRACKSTATS = ("identifymcs", "matchpf", "robustmcs", "regionprops", "mapfeature", "speed", "trajectory", "dense_netcdf", "rainmap",
+                          "monthly_stats", "trackpcp",
                           "remap_healpix", "regrid_mask")
 
 

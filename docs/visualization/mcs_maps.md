@@ -58,6 +58,7 @@ numbers (`--track_text_size`).
 | `--panels` | `2` | 1 panel (Tb and the second field on one map, MCS outlined by track) or 2 panels (Tb \| second field with the MCS shaded) |
 | `--tb_varname` | `tb` | Tb variable name in the pixel-level files |
 | `--var2_varname`, `--dbz_varname` | — | variable name of the second field in the pixel-level files (default: precipitation for tbpf, reflectivity_comp for tbze; 'reflectivity_lowlevel' is the low-level reflectivity) |
+| `--track_center` | (none) | draw a smooth trajectory of the [trajectory step](../trajectory.md): `ccs` or `pf` (replaces `--track_smooth`) |
 | `--track_smooth` | `1` | use the smoothed track center (meanlon_smooth, meanlat_smooth) if the stats file has it (0:no, 1:yes) |
 | `--perim_thick` | — | MCS outline width [km] (default 10, 6 for 1-panel tbze) |
 | `--perim_width` | — | MCS outline width in pixels (replaces --perim_thick) |

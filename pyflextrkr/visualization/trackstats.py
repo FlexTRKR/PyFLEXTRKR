@@ -79,7 +79,7 @@ def _select_mcs_idc_tracks(dss, start_datetime, end_datetime):
     return idx_mcs, idx_idc, bt_last
 
 #-----------------------------------------------------------------------
-def get_mcs_track_stats(trackstats_file, start_datetime, end_datetime, dt_thres, use_smooth=True, track_idc=False):
+def get_mcs_track_stats(trackstats_file, start_datetime, end_datetime, dt_thres, use_smooth=True, track_idc=False, track_center=None):
     """
     Subset tracks statistics data within start/end datetime
 
@@ -97,6 +97,9 @@ def get_mcs_track_stats(trackstats_file, start_datetime, end_datetime, dt_thres,
         track_idc: bool
             The file is from an MCS-IDC run (config track_idc: True, track_type 1: MCS, 2: IDC) (default False). The tracks are then
             the MCS that are alive in the period, and track_dict has two more entries (see Returns).
+        track_center: string, optional
+            Name of a smooth trajectory in the file (step run_trajectory, e.g. 'ccs' or 'pf'): the track center is
+            <name>_lon_track, <name>_lat_track (default None: use_smooth decides).
 
     Returns:
         track_dict: dictionary
@@ -105,7 +108,10 @@ def get_mcs_track_stats(trackstats_file, start_datetime, end_datetime, dt_thres,
                 idc: dictionary of the IDC tracks: bt, lon, lat (tracks, times) and bt_last (tracks,), numpy arrays
     """
     # Read track stats file
-    dss = load_trackstats(trackstats_file, variables=['base_time', 'meanlon', 'meanlat', 'meanlon_smooth', 'meanlat_smooth', 'pf_lon', 'pf_lat', 'pf_lon_centroid', 'pf_lat_centroid', 'pf_area'], fragments=False)
+    center_names = [f'{track_center}_lon_track', f'{track_center}_lat_track'] if track_center else []
+    dss = load_trackstats(trackstats_file, variables=['base_time', 'meanlon', 'meanlat', 'meanlon_smooth', 'meanlat_smooth', 'pf_lon', 'pf_lat', 'pf_lon_centroid', 'pf_lat_centroid', 'pf_area'] + center_names, fragments=False)
+    if any(name not in dss.variables for name in center_names):
+        raise ValueError(f"{trackstats_file} has no {center_names}: run the trajectory step first (runscripts/run_trajectory.py)")
     if track_idc:
         idx, idx_idc, bt_last = _select_mcs_idc_tracks(dss, start_datetime, end_datetime)
         ntracks, time_res = len(idx), dss.attrs['time_resolution_hour']
@@ -114,7 +120,9 @@ def get_mcs_track_stats(trackstats_file, start_datetime, end_datetime, dt_thres,
         idx, ntracks, time_res = _select_tracks(dss, start_datetime, end_datetime)
 
     # Check if smoothed coordinates exist, otherwise use regular coordinates
-    if use_smooth and 'meanlon_smooth' in dss.variables and 'meanlat_smooth' in dss.variables:
+    if track_center:
+        lon_name, lat_name = center_names
+    elif use_smooth and 'meanlon_smooth' in dss.variables and 'meanlat_smooth' in dss.variables:
         lon_name, lat_name = 'meanlon_smooth', 'meanlat_smooth'
     else:
         lon_name, lat_name = 'meanlon', 'meanlat'

@@ -23,6 +23,7 @@ New here? Start with the [README](../README.md) to install PyFLEXTRKR and run a 
 | Document | What it is for |
 |---|---|
 | [Row-based track statistics](rowstats.md) | The compact table format (`stats_format: rows`), how to read and convert it, the `rowsdump` command |
+| [Smooth trajectories](trajectory.md) | Smooth trajectories that stay close to the feature masks: use, variables, method, settings |
 | [From Xarray to Pandas](rowstats_pandas.md) | Recipes to analyze the row tables with Pandas |
 | [Stitching](stitching.md) | Track periods separately and join their track numbers |
 | [True pixel areas](area_method_latlon.md) | Areas from latitude and longitude (`area_method: latlon`) for global and other wide grids |
