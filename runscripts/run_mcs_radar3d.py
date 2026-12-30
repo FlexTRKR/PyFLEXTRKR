@@ -12,7 +12,7 @@ from pyflextrkr.trackstats_driver import trackstats_driver
 from pyflextrkr.identifymcs_radar import identifymcs_radar
 from pyflextrkr.regionprops_driver import compute_regionprops
 from pyflextrkr.mapfeature_driver import mapfeature_driver
-from pyflextrkr.movement_speed import movement_speed
+from pyflextrkr.motion_steps import motion_steps
 
 """
 Run MCS tracking directly from 3D (or 2D) Cartesian radar reflectivity
@@ -73,10 +73,9 @@ if __name__ == '__main__':
         from pyflextrkr.identifymcs_rows import identifymcs_radar_rows as identifymcs_step
         from pyflextrkr.regionprops_rows import compute_regionprops_rows as regionprops_step
         from pyflextrkr.mapfeature_rows import mapfeature_driver_rows as mapfeature_step
-        from pyflextrkr.movement_speed_rows import movement_speed_rows as speed_step
     else:
         identifymcs_step, regionprops_step = identifymcs_radar, compute_regionprops
-        mapfeature_step, speed_step = mapfeature_driver, movement_speed
+        mapfeature_step = mapfeature_driver
 
     # Every step runs through run_step (pyflextrkr/step_outputs.py): one INFO line with its wall time (with `step_profile_dir`
     # in the config also the step ledger, memory timeline and profiles, pyflextrkr/step_timing.py), its outputs are verified
@@ -116,7 +115,8 @@ if __name__ == '__main__':
 
     # Step 8 - Movement speed calculation
     # (reads mcsrobust_filebase, writes mcsfinal_filebase)
-    run_step('speed', config, state, speed_step, client)
+    # and, optional, smooth trajectories (run_trajectory), added to mcsfinal_filebase
+    motion_steps(config, client, state, speed_input=config['mcsrobust_filebase'], statistics=config['mcsfinal_filebase'])
 
     # Step 9 - Optional: a gridded variable that is not part of the tracking (e.g. hourly precipitation) by tracked feature class:
     # statistics per track, accumulation per pixel, maps per class (run_trackpcp, the trackpcp_* keys, pyflextrkr/trackpcp_driver.py;

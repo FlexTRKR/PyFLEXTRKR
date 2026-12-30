@@ -129,6 +129,7 @@ If a link in the diagram does not open in your viewer, use the table below: the 
 | robustmcs | the robust MCSs (`mcsmip` or `feng21`) | [robustmcs_rows.py](../pyflextrkr/robustmcs_rows.py) | `run_robustmcs` | [robustmcspf_saag.py](../pyflextrkr/robustmcspf_saag.py), [robustmcspf.py](../pyflextrkr/robustmcspf.py) |
 | mapfeature | the pixel-level files of the MCSs (`mcstracking/`) | [mapfeature_rows.py](../pyflextrkr/mapfeature_rows.py) | `run_mapfeature` | [mapfeature_driver.py](../pyflextrkr/mapfeature_driver.py) |
 | speed | the movement of every MCS | [movement_speed_rows.py](../pyflextrkr/movement_speed_rows.py) | `run_speed` | [movement_speed.py](../pyflextrkr/movement_speed.py) |
+| trajectory | smooth positions of every MCS close to its masks ([Smooth trajectories](trajectory.md)) | [trajectory.py](../pyflextrkr/trajectory.py) | `run_trajectory` (off) | the same |
 | dense_netcdf | the dense `mcs_tracks_final_*.nc` from the row tables | [dense_netcdf_driver.py](../pyflextrkr/dense_netcdf_driver.py) | `run_dense_netcdf` (on) | none: the file is the dense file |
 | rainmap | the monthly rain maps | [rainmap_driver.py](../pyflextrkr/rainmap_driver.py) | `run_rainmap` (on) | the same |
 | trackpcp | the precipitation of every MCS at every pixel over its life | [trackpcp_driver.py](../pyflextrkr/trackpcp_driver.py) | `run_trackpcp` (off) | the same |
@@ -806,6 +807,7 @@ the year of the pixel table is 0.015 % above the sum of the 12 monthly maps unti
 | `run_dense_netcdf` | `True` (a config without the key: on for `stats_format: rows` in the run that does `speed`) | the dense netCDF file of the final statistics, `stats/mcs_tracks_final_<dates>.nc`: the file that most users and the old pipeline expect; the step after `speed` |
 | `dense_netcdf_block_tracks`, `dense_netcdf_variables` | `4000`, `null` | tracks built and written at a time (the memory of the step: 6.5 GB for the IMERG year; the time does not depend on it) and the `[tracks, times]` variables to write (`null` = all) |
 | `run_rainmap`, `run_trackpcp` | `True`, `False` | the optional steps after `speed` |
+| `run_trajectory`, `speed_ccs` | `False` | smooth trajectories after `speed`; `speed_ccs: True`: `speed` also measures the movement of the cloud shield (`ccs_movement_*`), which the trajectory of the cloud uses ([Smooth trajectories](trajectory.md)) |
 | `monthly_min_coverage` | `0.8` (not in the template) | the share of a calendar month that the period must cover for its last month to get a monthly rain map or class map ([Rain maps](#rain-maps-and-the-accumulation-along-the-tracks)); `0` keeps every month |
 | `speed_max_nan_pair_fraction` | `0.05` (a config without the key or with `null`: 0.05) | the largest share of the measured feature pairs (a track in two pixel files) that may have no measurable movement before `speed` stops with an error. A pair has none when the track occupies a single row or column of the grid in both files (empty bounding box) or when the largest values of the correlation map are tied (no pixel above its 99.5 % quantile, e.g. a field that is constant over blocks of pixels, as in the E3SM output regridded from 25 / 100 km): no correlation peak, its movement is NaN, it is logged, and the counts are the attributes `speed_pairs_measured` and `speed_pairs_without_movement` of the final statistics (and of the dense file). `0`: stop if any pair has none; `1`: never stop; a value outside 0 - 1 stops the step at its start. Before this key such a pair stopped the step with an `IndexError` (np.quantile of the empty correlation map). The tied maximum was a silent case before 2026-11-17: the pair got a huge lag (cast of NaN to int) that `max_speed_thresh` removed and the filter interpolated, with a direction of exactly 45 degrees (0.05 % of the measured pairs in the E3SM ne30 year at 2 mm/h, none at 10 mm/h) |
 | `run_remap`, `remap` | `False`, a block | remap the raw model output first ([The remap step](#the-remap-step)) |
@@ -839,7 +841,7 @@ to skip it):
 | matchpf | `pf_area`, `total_rain`, `pf_npf` exist **and at least 95 % of the entries were matched to a cloudid file** (the fraction is in the message: a file that is complete in its variables and empty in its values must not pass on the exit code) |
 | robustmcs | `pf_mcsstatus`, `pf_lifetime`, `track_duration` exist, at least one robust MCS track |
 | mapfeature | one pixel file per cloudid file |
-| speed | `movement_speed` has at least one finite value |
+| speed | `movement_speed` has at least one finite value; with `speed_ccs: True`, `ccs_movement_speed` exists |
 | dense_netcdf | the dense file opens and has the tracks and the times of the row folder (and the variables of `dense_netcdf_variables`); for the skip decision it must also be newer than the row tables |
 | rainmap, trackpcp | the files of the step exist and are not empty (one rain map for every calendar month of the period that has pixel files) |
 

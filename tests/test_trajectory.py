@@ -2,6 +2,7 @@
 Tests of the smooth trajectories (pyflextrkr/trajectory.py): the fit on tracks with a known path, and the step on synthetic pixel files in
 both statistics formats.
 """
+import importlib.util
 import os
 import shutil
 
@@ -9,6 +10,7 @@ import numpy as np
 import pytest
 from netCDF4 import Dataset
 
+from pyflextrkr.motion_steps import copy_variables, motion_steps, statistics_variables
 from pyflextrkr.movement_speed import movement_speed
 from pyflextrkr.rowstats import dense_to_rows, read_tables, write_rows
 from pyflextrkr.step_outputs import check_step_outputs
@@ -167,3 +169,100 @@ def test_the_step_in_both_formats(pixel_dir):
     # The other variables are as they were
     for name, values in before.entries.items():
         np.testing.assert_array_equal(values, a.entries[name])
+
+
+def test_the_ends_of_a_track_are_pulled_to_the_mask():
+    # The first and last masks are 80 km beside the straight path of the others
+    path, center, _, radius = merger_case(jump=0.0, noise=0.0)
+    center[[0, 1, -2, -1], 1] += 80.0
+    distance = lambda **k: np.hypot(*(fit_trajectory(center, None, radius, 1.0, **k) - center)[[0, -1]].T).mean()
+    assert distance() < 0.6 * distance(end_sigma=1.0)
+
+
+def add_cloud(config, shift=2):
+    """
+    A cloud shield around every PF of the synthetic files: Tb coldest at its center, which moves `shift` pixels per file to the west, unlike the PF.
+    """
+    for i, file in enumerate(sorted(os.listdir(config["pixeltracking_outpath"]))):
+        with Dataset(config["pixeltracking_outpath"] + file, "a") as ds:
+            mask = ds[config["track_number_for_speed"]]
+            shape = mask.shape[-2:]
+            y, x = np.indices(shape)
+            distance = np.hypot(y - shape[0] / 2, x - (shape[1] * 0.75 - shift * i))
+            # Track 1 has the only cloud, at the times of its PF
+            ds.createVariable("cloudtracknumber", "i4", mask.dimensions)[:] = np.broadcast_to((distance < 8) & (mask[:] == 1).any(), mask.shape).astype(int)
+            ds.createVariable("tb", "f4", mask.dimensions)[:] = np.broadcast_to(np.minimum(200 + 5 * distance, 290), mask.shape)
+
+
+@pytest.mark.parametrize("stats_format", ["dense", "rows"])
+def test_the_cloud_shield_has_its_own_movement(pixel_dir, stats_format):
+    config = step_config(pixel_dir, f"trajectory_ccs_{stats_format}", speed_ccs=True, stats_format=stats_format, run_speed=True, run_trajectory=True)
+    add_cloud(config)
+    config["trajectory_masks"]["ccs"] = "cloudtracknumber"
+    robust = f"{config['stats_outpath']}{config['mcsrobust_filebase']}{config['startdate']}_{config['enddate']}"
+    write_rows(dense_to_rows(robust + ".nc"), robust + ".rows")
+    default = movement_speed(dict(config, speed_ccs=False, mcsfinal_filebase="default_"))
+    # Without the cloud movement the step counts as complete only if it is not asked for
+    first = dict(config, speed_ccs=False, run_trajectory=False)
+    motion_steps(first, speed_input=config["mcsrobust_filebase"], statistics=config["mcsfinal_filebase"])
+    assert check_step_outputs("speed", first)[0] and not check_step_outputs("speed", config)[0]
+    motion_steps(config, speed_input=config["mcsrobust_filebase"], statistics=config["mcsfinal_filebase"])
+    assert check_step_outputs("speed", config)[0]
+    path = f"{config['stats_outpath']}{config['mcsfinal_filebase']}{config['startdate']}_{config['enddate']}"
+    t = read_tables(path + ".rows") if stats_format == "rows" else dense_to_rows(path + ".nc")
+    # The movement of the default field is not changed by the second one
+    reference = dense_to_rows(default)
+    for name in ("movement_speed", "movement_theta", "movement_distance_x", "movement_distance_y", "movement_u", "movement_v"):
+        np.testing.assert_array_equal(t.entries[name], reference.entries[name])
+    first = slice(t.offsets[0], t.offsets[1])
+    x = t.entries["ccs_movement_distance_x"][first]
+    np.testing.assert_allclose(x[np.isfinite(x)], -2 * config["pixel_radius"], atol=0.01)
+    assert np.isfinite(x).any() and (t.entries["ccs_movement_u"][first][np.isfinite(x)] < 0).all()
+    assert "ccs_movement_distance_x" in t.meta["attrs"]["ccs_lat_track"]["comments"]
+    speed = np.hypot(t.entries["movement_u"], t.entries["movement_v"])
+    np.testing.assert_allclose(speed, t.entries["movement_speed"], rtol=1e-5)
+
+
+@pytest.mark.parametrize("stats_format", ["dense", "rows"])
+def test_cells_get_speed_and_trajectory_in_their_statistics(pixel_dir, stats_format):
+    # The statistics of a cell run have no movement; the file is changed in place, a second run gives the same
+    config = step_config(pixel_dir, f"cells_{stats_format}", stats_format=stats_format, run_speed=True, run_trajectory=True, feature_type="radar_cells")
+    final = movement_speed(dict(config, stats_format="dense"))
+    config["trajectory_masks"] = {"feature": config["track_number_for_speed"]}
+    base = config["mcsrobust_filebase"]
+    path = f"{config['stats_outpath']}{base}{config['startdate']}_{config['enddate']}" + (".rows" if stats_format == "rows" else ".nc")
+    if stats_format == "rows":
+        write_rows(dense_to_rows(path[:-5] + ".nc"), path)
+    before = statistics_variables(path)
+    assert "movement_speed" not in before
+    for _ in range(2):
+        motion_steps(config, statistics=base)
+    t = read_tables(path) if stats_format == "rows" else dense_to_rows(path)
+    np.testing.assert_array_equal(t.entries["movement_speed"], dense_to_rows(final).entries["movement_speed"])
+    assert before <= set(statistics_variables(path)) and np.isfinite(t.entries["feature_lat_track"]).any()
+
+
+def test_the_command_for_a_finished_run(pixel_dir, monkeypatch):
+    # Rows and dense get the same new variables; a dense file of other tracks is refused
+    spec = importlib.util.spec_from_file_location("run_trajectory", os.path.join(os.path.dirname(__file__), "..", "runscripts", "run_trajectory.py"))
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    config = step_config(pixel_dir, "command", stats_format="rows", motion_stats_filebase="robust_")
+    monkeypatch.setattr(script, "load_config", lambda *a, **k: dict(config))
+    stem = f"{config['stats_outpath']}robust_{config['startdate']}_{config['enddate']}"
+    write_rows(dense_to_rows(stem + ".nc"), stem + ".rows")
+    script.main(["config.yml", "--output", "both"])
+    a, b = read_tables(stem + ".rows"), dense_to_rows(stem + ".nc")
+    for name in output_names("pf") + ["movement_speed", "movement_u"]:
+        assert np.isfinite(a.entries[name]).any()
+        np.testing.assert_array_equal(a.entries[name], b.entries[name])
+    # Statistics of an older version have no components: they are calculated from the speed and the direction
+    u = b.entries["movement_u"]
+    with Dataset(stem + ".nc", "a") as ds:
+        ds.renameVariable("movement_u", "old_u"), ds.renameVariable("movement_v", "old_v")
+    script.main(["config.yml", "--output", "dense"])
+    np.testing.assert_allclose(dense_to_rows(stem + ".nc").entries["movement_u"], u, atol=1e-5)
+    with Dataset(stem + ".nc", "a") as ds:
+        ds["base_time"][:] = ds["base_time"][:] + 1000
+    with pytest.raises(ValueError):
+        copy_variables(stem + ".rows", stem + ".nc", output_names("pf"))

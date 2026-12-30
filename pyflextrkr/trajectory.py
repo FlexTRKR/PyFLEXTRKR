@@ -26,8 +26,6 @@ Documentation: docs/trajectory.md.
 Author: Zhe Feng | zhe.feng@pnnl.gov
 """
 import logging
-import os
-import shutil
 import sys
 import time
 
@@ -40,6 +38,7 @@ from pyflextrkr.ft_utilities import get_pixel_area, subset_files_timerange
 KM_PER_DEGREE = np.pi * 6371.0 / 180.0      # length of one degree of latitude [km]
 HUBER = 1.5                                 # residuals above HUBER uncertainties pull with a constant force
 MIN_STEPS = 3                               # the velocity of a track changes over at least this many time steps
+END_TIMES = 3                               # the harder pull at the ends of a track fades out over this many time steps
 MIN_MATCHED = 0.95                          # smallest share of the track times that must be found in the pixel files
 FILES_PER_TASK = 8                          # pixel files that one Dask task reads
 
@@ -60,8 +59,11 @@ def trajectory_masks(config):
     if masks:
         return dict(masks)
     if "tb_pf" in str(config.get("feature_type", "")):
-        return {"ccs": "cloudtracknumber", "pf": config.get("track_number_for_speed", "pcptracknumber")}
-    return {"feature": "tracknumber"}
+        pf = config.get("track_number_for_speed", "pcptracknumber")
+        # Tb-only tracking measures the speed of the cloud shield: there is no PF
+        return {"ccs": "cloudtracknumber"} if pf == "cloudtracknumber" else {"ccs": "cloudtracknumber", "pf": pf}
+    # Other features: the mask that the speed step uses (MCS from radar features name it in the config), else the track number
+    return {"feature": config.get("track_number_for_speed", "tracknumber")}
 
 
 def output_names(name):
@@ -146,8 +148,8 @@ def typical_speed(x, dx, dt, pixel_length):
     return max(float(np.median(speeds)) if len(speeds) else 0.0, pixel_length / dt)
 
 
-def fit_trajectory(x, dx, radius, dt, position_sigma=0.35, movement_sigma=0.35, acceleration_sigma=1.0, max_offset=1.0,
-                   pixel_length=1.0):
+def fit_trajectory(x, dx, radius, dt, position_sigma=0.35, movement_sigma=1.0, acceleration_sigma=1.0, max_offset=1.0,
+                   pixel_length=1.0, end_sigma=0.35):
     """
     Smooth trajectory of one track from its mask centers and its movement (see the module docstring).
 
@@ -167,7 +169,7 @@ def fit_trajectory(x, dx, radius, dt, position_sigma=0.35, movement_sigma=0.35, 
             Time step [hour].
         position_sigma: float, default=0.35
             Uncertainty of the mask center, as a fraction of the radius.
-        movement_sigma: float, default=0.35
+        movement_sigma: float, default=1.0
             Uncertainty of the movement, as a fraction of the typical speed V.
         acceleration_sigma: float, default=1.0
             Normal change of the velocity while the feature moves by its radius (the time R / V, at least MIN_STEPS time steps), as a
@@ -176,6 +178,9 @@ def fit_trajectory(x, dx, radius, dt, position_sigma=0.35, movement_sigma=0.35, 
             Largest distance from the mask center, as a fraction of the radius (None: no limit).
         pixel_length: float, default=1.0
             Length of a pixel [km], the smallest position uncertainty and radius.
+        end_sigma: float, default=0.35
+            Factor of the position uncertainty at the first and the last mask; it rises to 1 within END_TIMES time steps. Nothing beyond the
+            ends pulls the fit outward, so without it (1.0) the trajectory starts and ends inside the path of the mask centers.
 
     Returns:
         p: np.array, shape [n, 2]
@@ -193,7 +198,10 @@ def fit_trajectory(x, dx, radius, dt, position_sigma=0.35, movement_sigma=0.35, 
         p[sl] = x
         return p
     radius = np.maximum(np.nan_to_num(np.asarray(radius, dtype=float)[sl]), pixel_length)
-    sigma = np.maximum(position_sigma * radius, pixel_length)
+    # Position uncertainty: smaller near both ends of the track
+    to_end = np.minimum(np.arange(n), np.arange(n)[::-1])
+    end_factor = np.minimum(end_sigma + (1.0 - end_sigma) * to_end / END_TIMES, 1.0)
+    sigma = np.maximum(position_sigma * end_factor * radius, pixel_length)
     steps = np.full((n - 1, 2), np.nan) if dx is None else np.asarray(dx, dtype=float)[sl][:-1]
     has_d = np.isfinite(steps).all(axis=1)
     x0, d0 = np.where(has_x[:, None], x, 0.0), np.where(has_d[:, None], steps, 0.0)
@@ -339,9 +347,10 @@ def trajectory_driver(config, trackstats_filebase=None):
         config: dictionary
             Config parameters. Of this step (all optional):
             trajectory_masks: {name: mask variable}, see trajectory_masks();
-            trajectory_use_movement (default True): use movement_distance_x / _y if the statistics have them;
-            trajectory_max_offset (1.0), trajectory_position_sigma (0.35), trajectory_movement_sigma (0.35),
-            trajectory_acceleration_sigma (1.0): see fit_trajectory.
+            trajectory_use_movement (default True): use the movement of the speed step if the statistics have it: <name>_movement_distance_x / _y
+            of the mask itself (speed_ccs), else movement_distance_x / _y;
+            trajectory_max_offset (1.0), trajectory_position_sigma (0.35), trajectory_movement_sigma (1.0),
+            trajectory_acceleration_sigma (1.0), trajectory_end_sigma (0.35): see fit_trajectory.
         trackstats_filebase: string, default=None
             Base name of the statistics file; None: mcsfinal_filebase, or finalstats_filebase / trackstats_filebase of the other feature types.
 
@@ -350,7 +359,8 @@ def trajectory_driver(config, trackstats_filebase=None):
             The statistics file or .rows folder, with the new variables.
     """
     logger = logging.getLogger(__name__)
-    from pyflextrkr.rowstats import TableBuilder, read_tables, write_rows
+    from pyflextrkr.motion_steps import add_variables
+    from pyflextrkr.rowstats import read_tables
     path, rows = _statistics_path(config, trackstats_filebase)
     masks, dt = trajectory_masks(config), float(config["datatimeresolution"])
     logger.info(f"Smooth trajectories of {path}: {masks}")
@@ -367,7 +377,7 @@ def trajectory_driver(config, trackstats_filebase=None):
             offsets = np.concatenate(([0], np.cumsum(duration)))
             inside = np.arange(ds.dimensions[config["times_dimname"]].size)[None, :] < duration[:, None]
             read = lambda name: np.ma.filled(np.ma.asarray(ds[name][:]).astype(float), np.nan)[inside] if name in ds.variables else None
-            columns = {name: read(name) for name in ("base_time", "movement_distance_x", "movement_distance_y")}
+            columns = {name: read(name) for name in ["base_time"] + [f"{p}movement_distance_{c}" for p in ["", *(f"{m}_" for m in masks)] for c in "xy"]}
         base_time, column = columns["base_time"], columns.get
     ntracks = len(offsets) - 1
 
@@ -394,21 +404,26 @@ def trajectory_driver(config, trackstats_filebase=None):
                         f"{100 * MIN_MATCHED:.0f} % expected): were the pixel files made from other statistics? Tracking will now exit.")
         sys.exit(1)
 
-    # Movement between the files (made by the speed step); without it the trajectories are only smooth
-    move_x, move_y = None, None
+    # Movement between the files (made by the speed step) of every mask: its own, else that of the default field; without it the trajectories
+    # are only smooth
+    movement = {name: None for name in masks}
     if config.get("trajectory_use_movement", True):
-        move_x, move_y = column("movement_distance_x"), column("movement_distance_y")
-        if move_x is None or move_y is None:
-            move_x, move_y = None, None
+        for name in masks:
+            prefix = next((p for p in (f"{name}_", "") if column(f"{p}movement_distance_x") is not None), None)
+            if prefix is not None:
+                movement[name] = prefix, column(f"{prefix}movement_distance_x"), column(f"{prefix}movement_distance_y")
+        if not any(movement.values()):
             logger.warning("The statistics have no movement_distance_x / _y (run_speed): the trajectories are made without a movement.")
     settings = dict(max_offset=config.get("trajectory_max_offset", 1.0), position_sigma=config.get("trajectory_position_sigma", 0.35),
-                    movement_sigma=config.get("trajectory_movement_sigma", 0.35),
-                    acceleration_sigma=config.get("trajectory_acceleration_sigma", 1.0), pixel_length=float(config["pixel_radius"]))
+                    movement_sigma=config.get("trajectory_movement_sigma", 1.0),
+                    acceleration_sigma=config.get("trajectory_acceleration_sigma", 1.0), pixel_length=float(config["pixel_radius"]),
+                    end_sigma=config.get("trajectory_end_sigma", 0.35))
 
     # Trajectory of every track and mask
     new = {}
     for name, (lat, lon, area) in centers.items():
         lat_track, lon_track, offset = (np.full(len(lat), np.nan) for _ in range(3))
+        prefix, move_x, move_y = movement[name] or ("", None, None)
         for i in range(ntracks):
             sl = slice(offsets[i], offsets[i + 1])
             if np.isfinite(lat[sl]).any():
@@ -416,41 +431,32 @@ def trajectory_driver(config, trackstats_filebase=None):
                     lat[sl], lon[sl], np.sqrt(area[sl] / np.pi), None if move_x is None else move_x[sl],
                     None if move_y is None else move_y[sl], dt, **settings)
         values = (lat, lon, lat_track, lon_track, offset)
-        attrs = _attributes(masks[name], move_x is not None, settings)
+        attrs = _attributes(masks[name], None if move_x is None else f"{prefix}movement_distance_x / _y", settings)
         new.update({var: (v.astype(np.float32), a) for var, v, a in zip(output_names(name), values, attrs)})
         logger.info(f"{name}: {np.isfinite(lat).sum():,} of {len(lat):,} times have a mask; distance of the trajectory from the mask center "
                     f"median {np.nanmedian(offset):.1f} km, 90 % {np.nanpercentile(offset, 90):.1f} km" if np.isfinite(lat).any()
                     else f"{name}: no time has a mask")
 
-    # Write a changed copy, then put it in the place of the statistics file (an interrupted step leaves the old one)
-    temporary = path + ".trajectory_tmp"
-    if rows:
-        builder = TableBuilder.from_tables(tables)
-        for var, (values, attrs) in new.items():
-            builder.add_entry_var(var, values, attrs, fill=np.nan)
-        builder.global_attrs["trajectory_created_on"] = time.ctime(time.time())
-        shutil.rmtree(temporary, ignore_errors=True)
-        write_rows(builder.build(), temporary)
-        old = path + ".trajectory_old"
-        shutil.rmtree(old, ignore_errors=True)
-        os.rename(path, old)
-        os.rename(temporary, path)
-        shutil.rmtree(old)
-    else:
-        shutil.copyfile(path, temporary)
-        with Dataset(temporary, "a") as ds:
-            for var, (values, attrs) in new.items():
-                # A variable of an earlier run of this step is overwritten
-                out = ds[var] if var in ds.variables else ds.createVariable(
-                    var, "f4", (config["tracks_dimname"], config["times_dimname"]), zlib=True, fill_value=np.nan)
-                out.setncatts({k: v for k, v in attrs.items() if k != "_FillValue"})
-                dense = np.full(inside.shape, np.nan, dtype=np.float32)
-                dense[inside] = values
-                out[:] = dense
-            ds.trajectory_created_on = time.ctime(time.time())
-        os.replace(temporary, path)
+    # Add them to the statistics file
+    add_variables(path, new, {"trajectory_created_on": time.ctime(time.time())}, config.get("tracks_dimname", "tracks"), config["times_dimname"] if not rows else "times")
     logger.info(path)
     return path
+
+
+def statistics_filebase(config):
+    """
+    Base name of the final statistics of a run.
+
+    Args:
+        config: dictionary
+            motion_stats_filebase (set by motion_steps.motion_config) or the first of mcsfinal_filebase, finalstats_filebase and
+            trackstats_filebase that the config has.
+
+    Returns:
+        filebase: string
+    """
+    keys = ("motion_stats_filebase", "mcsfinal_filebase", "finalstats_filebase", "trackstats_filebase")
+    return next((config[key] for key in keys if config.get(key)), "trackstats_")
 
 
 def _statistics_path(config, filebase=None):
@@ -461,15 +467,13 @@ def _statistics_path(config, filebase=None):
         config: dictionary
             Config parameters (stats_outpath, startdate, enddate, stats_format and the file base names).
         filebase: string, default=None
-            Base name of the statistics file; None: the first of mcsfinal_filebase, finalstats_filebase, trackstats_filebase in the config.
+            Base name of the statistics file; None: statistics_filebase(config).
 
     Returns:
         path, rows: string, bool
             The file or .rows folder, and whether it is a folder of row tables.
     """
-    if filebase is None:
-        filebase = next((config[key] for key in ("mcsfinal_filebase", "finalstats_filebase", "trackstats_filebase") if config.get(key)),
-                        "trackstats_")
+    filebase = filebase or statistics_filebase(config)
     stem = f"{config['stats_outpath']}{filebase}{config['startdate']}_{config['enddate']}"
     rows = config.get("stats_format", "dense") == "rows"
     return stem + (".rows" if rows else ".nc"), rows
@@ -516,22 +520,22 @@ def _centers_of_entries(results, varname, offsets, base_time):
     return lat, lon, area
 
 
-def _attributes(varname, with_movement, settings):
+def _attributes(varname, movement_name, settings):
     """
     Attributes of the variables of one mask.
 
     Args:
         varname: string
             Mask variable of the pixel files.
-        with_movement: bool
-            The trajectory uses the movement of the speed step.
+        movement_name: string or None
+            Variables of the movement that the trajectory uses, None: none.
         settings: dictionary
             Arguments of fit_trajectory.
 
     Returns:
         attrs: list of dictionaries, in the order of output_names
     """
-    source = "mask centers and movement_distance_x / _y" if with_movement else "mask centers only"
+    source = f"mask centers and {movement_name}" if movement_name else "mask centers only"
     text = f"Robust smooth fit to the {source}; " + ", ".join(f"{k}: {v}" for k, v in settings.items())
     lat, lon = {"units": "degrees_north"}, {"units": "degrees_east"}
     lat["_FillValue"], lon["_FillValue"] = np.nan, np.nan

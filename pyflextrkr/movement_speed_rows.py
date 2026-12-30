@@ -22,7 +22,8 @@ import numpy as np
 
 from pyflextrkr.ft_utilities import subset_files_timerange
 from pyflextrkr.movement_speed import (count_unmeasurable_pairs, filter_track_movement, get_speed_max_nan_pair_fraction, movement_attrs,
-                                       movement_entries, movement_global_attrs, movement_of_feature_fft)
+                                       movement_entries, movement_component_attrs, movement_global_attrs, movement_of_feature_fft, movement_sets, set_attrs,
+                                       speed_components)
 from pyflextrkr.rowstats import TableBuilder, read_tables, write_rows
 
 # The movement variables, in the order of the dense step
@@ -35,6 +36,8 @@ def movement_speed_rows(
         trackstats_outfilebase=None,
         pixelpath_basename=None,
         pixeltracking_filebase=None,
+        in_place=False,
+        sets=None,
 ):
     """
     Calculate movement speed using pixel level tracked feature: movement_speed.movement_speed with row tables as input and
@@ -51,6 +54,10 @@ def movement_speed_rows(
             Pixel-level files base path name (see movement_speed).
         pixeltracking_filebase: string (default: None)
             Pixel-level file basename (see movement_speed).
+        in_place: bool (default: False)
+            True: the variables are added to the input folder.
+        sets: list of strings (default: None)
+            Prefixes of the movements to calculate (see movement_speed).
 
     Returns:
         statistics_outfolder: string
@@ -79,7 +86,7 @@ def movement_speed_rows(
         pixeltracking_filebase = config["pixeltracking_filebase"]
     statistics_folder = f"{stats_outpath}{trackstats_filebase}{startdate}_{enddate}.rows"
     statistics_outfolder = f"{stats_outpath}{trackstats_outfilebase}{startdate}_{enddate}.rows"
-    if statistics_folder == statistics_outfolder:
+    if statistics_folder == statistics_outfolder and not in_place:
         logger.critical(f"The input and output statistics folders are the same ({statistics_folder}). Tracking will now exit.")
         sys.exit()
 
@@ -99,55 +106,68 @@ def movement_speed_rows(
 
     # Movement of every file pair (the function of the dense step): the files `lag` steps apart, nfiles - lag pairs
     filepairs = list(zip(filelist[0:-lag], filelist[lag::]))
-    results = []
-    if run_parallel == 0:
-        for ifile in range(len(filepairs)):
-            results.append(movement_of_feature_fft(filepairs[ifile], ntracks, config, sparse=True))
-        final_result = results
-    elif run_parallel >= 1:
-        from dask.distributed import wait       # only the parallel mode needs the `distributed` package (the CI environment has none)
-        for ifile in range(len(filepairs)):
-            results.append(dask.delayed(movement_of_feature_fft)(filepairs[ifile], ntracks, config, sparse=True))
-        final_result = dask.compute(*results)
-        wait(final_result)
-    else:
-        sys.exit('Valid parallelization flag not provided')
+    # Movement of every set (the default field, and the cloud shield with speed_ccs)
+    new, new_attrs = {}, {}
+    for prefix, set_config in movement_sets(config, sets):
+        results = []
+        if run_parallel == 0:
+            for ifile in range(len(filepairs)):
+                results.append(movement_of_feature_fft(filepairs[ifile], ntracks, set_config, sparse=True))
+            final_result = results
+        elif run_parallel >= 1:
+            from dask.distributed import wait       # only the parallel mode needs the `distributed` package (the CI environment has none)
+            for ifile in range(len(filepairs)):
+                results.append(dask.delayed(movement_of_feature_fft)(filepairs[ifile], ntracks, set_config, sparse=True))
+            final_result = dask.compute(*results)
+            wait(final_result)
+        else:
+            sys.exit('Valid parallelization flag not provided')
 
-    # Feature pairs without a measurable movement (NaN lag): counted, recorded in the output, the step stops above the limit
-    n_pairs_measured, n_pairs_nan = count_unmeasurable_pairs(final_result, config)
+        # Feature pairs without a measurable movement (NaN lag): counted, recorded in the output, the step stops above the limit
+        n_pairs_measured, n_pairs_nan = count_unmeasurable_pairs(final_result, config)
 
-    # Movement of the measured tracks of every file pair -> flat arrays aligned to the track times
-    movement = {name: np.full(nentries, np.nan, dtype=np.float32) for name in MOVEMENT_NAMES}
-    entries = movement_entries(final_result, stats_start_basetime, ntimes, lag)
-    if entries is not None:
-        track, k = entries["track"], entries["k"]
-        inside = k < duration[track]            # a value behind the last time of its track has no place in the tables
-        if not inside.all():
-            logger.warning(f"{int((~inside).sum())} movement value(s) are behind the last time of their track and were dropped.")
-        position = offsets[track[inside]] + k[inside]
-        for name in MOVEMENT_NAMES:
-            movement[name][position] = entries[name][inside]
+        # Movement of the measured tracks of every file pair -> flat arrays aligned to the track times
+        movement = {name: np.full(nentries, np.nan, dtype=np.float32) for name in MOVEMENT_NAMES}
+        entries = movement_entries(final_result, stats_start_basetime, ntimes, lag)
+        if entries is not None:
+            track, k = entries["track"], entries["k"]
+            inside = k < duration[track]            # a value behind the last time of its track has no place in the tables
+            if not inside.all():
+                logger.warning(f"{int((~inside).sum())} movement value(s) are behind the last time of their track and were dropped.")
+            position = offsets[track[inside]] + k[inside]
+            for name in MOVEMENT_NAMES:
+                movement[name][position] = entries[name][inside]
 
-    # Filter and interpolate high movement speeds, track by track (only the tracks that have any movement value)
-    times = np.arange(int(duration.max()) if ntracks else 0)
-    measured = np.unique(tables.entries["track"][~np.isnan(movement["movement_speed"])])
-    for itrack in measured:
-        sl = slice(offsets[itrack], offsets[itrack + 1])
-        if not filter_track_movement(*(movement[name][sl] for name in ("movement_distance", "movement_speed", "movement_theta",
-                                                                         "movement_distance_x", "movement_distance_y")),
-                                     times[:sl.stop - sl.start], max_speed_thresh):
-            logger.debug('Not enough values in Track %d' % itrack)
+        # Filter and interpolate high movement speeds, track by track (only the tracks that have any movement value)
+        times = np.arange(int(duration.max()) if ntracks else 0)
+        measured = np.unique(tables.entries["track"][~np.isnan(movement["movement_speed"])])
+        for itrack in measured:
+            sl = slice(offsets[itrack], offsets[itrack + 1])
+            if not filter_track_movement(*(movement[name][sl] for name in ("movement_distance", "movement_speed", "movement_theta",
+                                                                             "movement_distance_x", "movement_distance_y")),
+                                         times[:sl.stop - sl.start], max_speed_thresh):
+                logger.debug('Not enough values in Track %d' % itrack)
+
+        # Components of the speed, after the filter
+        movement["movement_u"], movement["movement_v"] = speed_components(movement["movement_speed"], movement["movement_theta"])
+        attrs = {**movement_attrs(lag), **movement_component_attrs()}
+        new.update({prefix + name: (values, set_attrs(attrs[name], prefix)) for name, values in movement.items()})
+        new_attrs.update({f"{prefix}speed_pairs_measured": n_pairs_measured, f"{prefix}speed_pairs_without_movement": n_pairs_nan})
+
+    new_attrs.update(movement_global_attrs(config), max_speed_thresh=max_speed_thresh)
+    if in_place:
+        # Add the variables to the input folder
+        from pyflextrkr.motion_steps import add_variables
+        add_variables(statistics_folder, new, new_attrs)
+        logger.info(f"{statistics_folder}")
+        return statistics_folder
 
     # The robust tables plus the movement variables
     builder = TableBuilder.from_tables(tables)
-    attrs = movement_attrs(lag)
-    for name in MOVEMENT_NAMES:
-        builder.add_entry_var(name, movement[name], attrs[name], fill=np.nan)
+    for name, (values, attrs) in new.items():
+        builder.add_entry_var(name, values, attrs, fill=np.nan)
     builder.global_attrs["Created_on"] = time.ctime(time.time())
-    builder.global_attrs.update(movement_global_attrs(config))
-    builder.global_attrs["max_speed_thresh"] = max_speed_thresh
-    builder.global_attrs["speed_pairs_measured"] = n_pairs_measured
-    builder.global_attrs["speed_pairs_without_movement"] = n_pairs_nan
+    builder.global_attrs.update(new_attrs)
     logger.info(f"Writing {statistics_outfolder}")
     if os.path.isdir(statistics_outfolder):
         shutil.rmtree(statistics_outfolder)

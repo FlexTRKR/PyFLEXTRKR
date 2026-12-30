@@ -83,13 +83,18 @@ if __name__ == '__main__':
         else:
             mapfeature_driver(config)
 
-    # Step 7 - Optional: rain rate matched to the cells at every time (cellpcp_* keys, pyflextrkr/cellpcp_driver.py)
+    # Step 7 - Optional: movement speed (run_speed) and smooth trajectories (run_trajectory), added to the track statistics
+    if config.get('run_speed', False) or config.get('run_trajectory', False):
+        from pyflextrkr.motion_steps import motion_steps
+        motion_steps(config, client if run_parallel else None, statistics=config['trackstats_filebase'])
+
+    # Step 8 - Optional: rain rate matched to the cells at every time (cellpcp_* keys, pyflextrkr/cellpcp_driver.py)
     # The import is here so that a run without this step is unchanged
     if config.get('run_cellpcp', False):
         from pyflextrkr.cellpcp_driver import cellpcp_driver
         cellpcp_driver(config)
 
-    # Step 8 - Optional: write dense netCDF from row tables (stats_format: rows, run_dense_netcdf: True)
+    # Step 9 - Optional: write dense netCDF from row tables (stats_format: rows, run_dense_netcdf: True)
     if stats_format == "rows" and config.get("run_dense_netcdf", False):
         from pyflextrkr.rowstats import write_dense_netcdf_of_run
         write_dense_netcdf_of_run(config, [config['trackstats_filebase']])

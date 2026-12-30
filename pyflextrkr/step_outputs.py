@@ -578,7 +578,8 @@ def _check_mapfeature(config, strict):
 
 def _check_speed(config, strict):
     """
-    The final statistics of the speed step: the file or .rows folder has movement_speed with at least one finite value.
+    The final statistics of the speed step: the file or .rows folder has movement_speed with at least one finite value (for
+    convective cells and generic features also without one: all of them can be too small or too short-lived in a short run).
 
     Args:
         config: dictionary
@@ -593,22 +594,25 @@ def _check_speed(config, strict):
         message: string
             What was found (shown in the log).
     """
+    none_ok = not strict and "mcsfinal_filebase" not in config
+    # speed_ccs: the movement of the cloud shield must be there too (it can be turned on after a first run)
+    needed = {"movement_speed"} | ({"ccs_movement_speed"} if config.get("speed_ccs", False) else set())
     if rows_mode(config):
-        rs, message = _open_rows(stats_output(config, config["mcsfinal_filebase"]))
+        rs, message = _open_rows(stats_output(config, config.get("motion_stats_filebase") or config["mcsfinal_filebase"]))
         if rs is None:
             return False, message
-        if "movement_speed" not in rs.meta["vars_2d"]:
-            return False, "movement_speed is not in the file"
+        if not needed <= set(rs.meta["vars_2d"]):
+            return False, ", ".join(sorted(needed - set(rs.meta["vars_2d"]))) + " is not in the file"
         n_finite = int(np.isfinite(np.asarray(rs["movement_speed"].flat, dtype=float)).sum())
-        return n_finite > 0, f"{n_finite} finite speeds"
-    ds, message = _open(_stats_file(config, config["mcsfinal_filebase"]))
+        return n_finite > 0 or none_ok, f"{n_finite} finite speeds"
+    ds, message = _open(_stats_file(config, config.get("motion_stats_filebase") or config["mcsfinal_filebase"]))
     if ds is None:
         return False, message
     with ds:
-        if "movement_speed" not in ds.variables:
-            return False, "movement_speed is not in the file"
+        if not needed <= set(ds.variables):
+            return False, ", ".join(sorted(needed - set(ds.variables))) + " is not in the file"
         n_finite = int(np.isfinite(np.ma.filled(ds["movement_speed"][:], np.nan).astype(float)).sum())
-    return n_finite > 0, f"{n_finite} finite speeds"
+    return n_finite > 0 or none_ok, f"{n_finite} finite speeds"
 
 
 def _check_trackpcp(config, strict):
