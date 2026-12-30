@@ -41,6 +41,7 @@ MIN_STEPS = 3                               # the velocity of a track changes ov
 END_TIMES = 3                               # the harder pull at the ends of a track fades out over this many time steps
 MIN_MATCHED = 0.95                          # smallest share of the track times that must be found in the pixel files
 FILES_PER_TASK = 8                          # pixel files that one Dask task reads
+TRACKS_PER_TASK = 100                       # tracks that one Dask task fits
 
 
 def trajectory_masks(config):
@@ -339,6 +340,36 @@ def mask_centers(filenames, mask_varnames, config):
     return results
 
 
+def fit_tracks(offsets, lat, lon, area, move_x, move_y, dt, settings):
+    """
+    Trajectories of a batch of tracks (one task of the trajectory step).
+
+    Args:
+        offsets: np.array(int), shape [tracks + 1]
+            The entries of track i are offsets[i] ... offsets[i + 1] - 1.
+        lat, lon, area: np.array, shape [entries]
+            Mask centers [degrees] and areas [km^2], NaN: no mask.
+        move_x, move_y: np.array, shape [entries], or None
+            Movement to the next time [km].
+        dt: float
+            Time step [hour].
+        settings: dictionary
+            Settings of fit_trajectory.
+
+    Returns:
+        fits: np.array, shape [3, entries]
+            Latitude and longitude of the trajectory [degrees], distance from the mask center [km]; NaN for a track without any mask.
+    """
+    fits = np.full((3, len(lat)), np.nan)
+    # Loop over the tracks that have a mask at any time
+    for i in range(len(offsets) - 1):
+        sl = slice(offsets[i], offsets[i + 1])
+        if np.isfinite(lat[sl]).any():
+            fits[:, sl] = track_trajectory(lat[sl], lon[sl], np.sqrt(area[sl] / np.pi), None if move_x is None else move_x[sl],
+                                           None if move_y is None else move_y[sl], dt, **settings)
+    return fits
+
+
 def trajectory_driver(config, trackstats_filebase=None):
     """
     Add the mask centers and the smooth trajectories to the final track statistics (dense netCDF file or row tables, see stats_format).
@@ -389,10 +420,11 @@ def trajectory_driver(config, trackstats_filebase=None):
         sys.exit(1)
     varnames = sorted(set(masks.values()))
     batches = [files[i:i + FILES_PER_TASK] for i in range(0, len(files), FILES_PER_TASK)]
+    if config["run_parallel"] > 0:
+        import dask
     if config["run_parallel"] == 0:
         results = [mask_centers(batch, varnames, config) for batch in batches]
     else:
-        import dask
         results = dask.compute(*[dask.delayed(mask_centers)(batch, varnames, config) for batch in batches])
     centers = {name: _centers_of_entries(results, varname, offsets, base_time) for name, varname in masks.items()}
 
@@ -422,14 +454,20 @@ def trajectory_driver(config, trackstats_filebase=None):
     # Trajectory of every track and mask
     new = {}
     for name, (lat, lon, area) in centers.items():
-        lat_track, lon_track, offset = (np.full(len(lat), np.nan) for _ in range(3))
         prefix, move_x, move_y = movement[name] or ("", None, None)
-        for i in range(ntracks):
-            sl = slice(offsets[i], offsets[i + 1])
-            if np.isfinite(lat[sl]).any():
-                lat_track[sl], lon_track[sl], offset[sl] = track_trajectory(
-                    lat[sl], lon[sl], np.sqrt(area[sl] / np.pi), None if move_x is None else move_x[sl],
-                    None if move_y is None else move_y[sl], dt, **settings)
+        # Batches of tracks: the first track of each, and the end of the last
+        starts = list(range(0, ntracks, TRACKS_PER_TASK)) + [ntracks]
+        tasks = []
+        for a, b in zip(starts[:-1], starts[1:]):
+            # The entries of the tracks a ... b - 1
+            part = slice(offsets[a], offsets[b])
+            tasks.append((offsets[a:b + 1] - offsets[a], lat[part], lon[part], area[part], None if move_x is None else move_x[part],
+                          None if move_y is None else move_y[part], dt, settings))
+        if config["run_parallel"] == 0:
+            fits = [fit_tracks(*task) for task in tasks]
+        else:
+            fits = dask.compute(*[dask.delayed(fit_tracks)(*task) for task in tasks])
+        lat_track, lon_track, offset = np.concatenate(fits, axis=1) if fits else np.full((3, 0), np.nan)
         values = (lat, lon, lat_track, lon_track, offset)
         attrs = _attributes(masks[name], None if move_x is None else f"{prefix}movement_distance_x / _y", settings)
         new.update({var: (v.astype(np.float32), a) for var, v, a in zip(output_names(name), values, attrs)})

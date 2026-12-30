@@ -82,6 +82,17 @@ MRMS 2024, 422 MCS, hourly. Roughness is the mean change of the hourly step; a r
 | `ccs_lat_mask` | 64 | 89 % | 90 % |
 | `ccs_lat_track` (`speed_ccs: True`) | 6 | 3 % | 89 % |
 
+## Run time
+
+Global MCS of 2020 (IMERG, 0.1 degree, 8784 hourly files, 41,307 tracks), one Perlmutter CPU node with 100 workers:
+
+| Step | Rain (`pf`) | Cloud shield (`ccs`) | Both |
+| --- | --- | --- | --- |
+| Movement (`run_speed`) | 13 min | 15 min | 28 min |
+| Trajectory (`run_trajectory`) | 1.7 min | 1.5 min | 2.2 min |
+
+Statistics made before December 2026 with `area_method: latlon` have movement distances and speeds from a mean pixel length. The current code uses the east-west and north-south grid steps, so its values are different away from the equator. `run_trajectory.py` keeps the movement that is in the file.
+
 ## Limits
 
 - The trajectory uses later times too, so it cannot be made in real time.

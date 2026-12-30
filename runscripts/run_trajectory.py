@@ -16,11 +16,15 @@ Files with other names than those of the config:
 Author: Zhe Feng | zhe.feng@pnnl.gov
 """
 import argparse
+import glob
 import logging
 import os
 import sys
 
-from pyflextrkr.ft_utilities import load_config, setup_logging
+import numpy as np
+from netCDF4 import Dataset
+
+from pyflextrkr.ft_utilities import get_pixel_area, load_config, setup_logging
 from pyflextrkr.motion_steps import add_speed_components, copy_variables, motion_config, motion_steps, statistics_variables
 from pyflextrkr.movement_speed import movement_attrs, movement_component_attrs, movement_sets
 from pyflextrkr.trajectory import output_names, statistics_filebase, trajectory_masks
@@ -52,6 +56,24 @@ def choose_files(config, output):
     return files["rows"], files["dense"]
 
 
+def make_grid_area_file(config):
+    """
+    Make the file with the grid cell areas of area_method: latlon if it does not exist (archived runs often lack it). It is made once, from the
+    first pixel file, before the workers of the steps read it.
+
+    Args:
+        config: dictionary
+            Config parameters (area_method, grid_area_file, pixeltracking_outpath, pixeltracking_filebase).
+    """
+    if config.get("area_method", "fixed") != "latlon" or os.path.isfile(config["grid_area_file"]):
+        return
+    files = sorted(glob.glob(f"{config['pixeltracking_outpath']}{config['pixeltracking_filebase']}*.nc"))
+    if not files:
+        sys.exit(f"No pixel files in {config['pixeltracking_outpath']}")
+    with Dataset(files[0]) as ds:
+        get_pixel_area(config, np.asarray(ds["latitude"][:]).squeeze(), np.asarray(ds["longitude"][:]).squeeze())
+
+
 def main(argv=None):
     """
     Run the steps of the command line.
@@ -73,9 +95,12 @@ def main(argv=None):
     config = load_config(args.config, make_dirs=False)
     if args.stats_path:
         config["stats_outpath"] = args.stats_path.rstrip("/") + "/"
+        config["grid_area_file"] = config["stats_outpath"] + "grid_area_from_latlon.nc"
     pixel_path = args.pixel_path.rstrip("/") + "/" if args.pixel_path else None
     config = motion_config(config, args.statistics, pixel_path)
     source, copy = choose_files(config, args.output)
+
+    make_grid_area_file(config)
 
     # The movements that the file does not have yet are calculated first
     have = statistics_variables(source)
@@ -96,8 +121,12 @@ def main(argv=None):
     components = add_speed_components(source, config)
     config = motion_steps(config, client, statistics=statistics_filebase(config), sets=missing)
     if client is not None:
-        client.close()
-        cluster.close()
+        # The statistics are complete: workers that are slow to stop (many on a busy node) must not end the script before the copy below
+        try:
+            client.close()
+            cluster.close()
+        except TimeoutError:
+            logger.warning("The Dask workers did not stop in time; the statistics are complete")
 
     # The same variables in the dense file; a dense file that does not exist is made from the row tables
     if copy is not None:
