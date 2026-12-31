@@ -21,7 +21,7 @@ The data must be on a fixed 2D grid with the dimensions *time, y, x*. MCS tracki
 
 ## Install
 
-Use [mamba](https://github.com/conda-forge/miniforge) (included in Miniforge). It resolves the dependencies much faster than conda. Python 3.11 or later is needed.
+Use [mamba](https://github.com/conda-forge/miniforge) (included in Miniforge). It resolves the dependencies much faster than conda. The released package needs Python 3.12 or later; an installation from source works with Python 3.11 or later.
 
 **The released package:**
 

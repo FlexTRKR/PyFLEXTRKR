@@ -2,6 +2,7 @@ astropy
 dask
 easygems
 healpix
+healpy
 intake==0.7.0
 intake-xarray==0.7.0
 joblib
