@@ -56,7 +56,7 @@ echo 'Tracking is done.'
 echo 'Making quicklook plots ...'
 quicklook_dir=${dir_demo}'/quicklooks_trackpaths/'
 python ../visualization/plot_cell_tracks.py -s '2019-01-25T12' -e '2019-01-26T00' \
-    -c ${config_demo} --radar_lat -32.12641 --radar_lon -64.72837 -p 1 --figsize 8 7 --output ${quicklook_dir}
+    -c ${config_demo} --track_center feature --radar_lat -32.12641 --radar_lon -64.72837 -p 1 --figsize 8 6.1 --output ${quicklook_dir}
 echo 'View quicklook plots here: '${quicklook_dir}
 
 # Make animation using ffmpeg

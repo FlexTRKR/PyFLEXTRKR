@@ -65,9 +65,9 @@ quicklook_dir=${dir_demo}'/quicklooks_trackpaths/'
 # The options of ../visualization/examples/make_mcs_animation_imergv7_sahel.py: Tb (top) and precipitation (bottom) with a white halo around the tracks;
 # the map is the domain of the (cropped) data, no --extent needed
 python ../visualization/plot_mcs_tracks.py -s '2025-08-22T00' -e '2025-08-24T00' \
-    -c ${config_demo} --product tbpf --panels 2 --layout top_bottom --title_prefix 'GPM Tb+IMERGv07' --draw_border 1 \
+    -c ${config_demo} --track_center ccs --product tbpf --panels 2 --layout top_bottom --title_prefix 'GPM Tb+IMERGv07' --draw_border 1 \
     --track_halo_color white --track_halo_alpha 0.7 --track_text_alpha 0.7 --show_pfdiam 1 --map_resolution 50m \
-    --figsize_x 10 --dpi 100 --fontsize 12 --figbasename mcs_tbpf_ -p 1 --output ${quicklook_dir}
+    --figsize_x 10 --tight_margins 1 --dpi 100 --fontsize 12 --figbasename mcs_tbpf_ -p 1 --output ${quicklook_dir}
 echo 'View quicklook plots here: '${quicklook_dir}
 
 # Make animation using ffmpeg

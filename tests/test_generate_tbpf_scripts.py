@@ -129,7 +129,7 @@ def test_a_campaign_of_a_year_has_a_track_job_per_month_and_one_stats_job_after_
     stats = yaml.safe_load(_read(jobs[-1]["config"]))
     assert (stats["startdate"], stats["enddate"], stats["tracking_path_name"]) == ("20090101.0000", "20100101.0000", "tracking/campaign_200901_200912")
     assert [k for k in stats if k.startswith("run_") and stats[k] is True] == [
-        "run_trackstats", "run_identifymcs", "run_matchpf", "run_robustmcs", "run_mapfeature", "run_speed", "run_dense_netcdf", "run_rainmap"]
+        "run_trackstats", "run_identifymcs", "run_matchpf", "run_robustmcs", "run_mapfeature", "run_speed", "run_trajectory", "run_dense_netcdf", "run_rainmap"]
     assert stats["dense_netcdf_block_tracks"] == 4000 and stats["dense_netcdf_variables"] is None
     assert stats["run_parallel"] == 2 and stats["run_trackpcp"] is False
 
@@ -300,7 +300,7 @@ def test_one_node_stats_job_and_a_chunk_of_one_month_use_the_single_node_templat
     flags = yaml.safe_load(_read(plain[0]["config"]))
     assert [k for k in flags if k.startswith("run_") and flags[k] is True] == [
         "run_idfeature", "run_tracksingle", "run_gettracks", "run_trackstats", "run_identifymcs", "run_matchpf", "run_robustmcs",
-        "run_mapfeature", "run_speed", "run_dense_netcdf", "run_rainmap"]
+        "run_mapfeature", "run_speed", "run_trajectory", "run_dense_netcdf", "run_rainmap"]
     assert "link_period_folders" not in _read(plain[0]["script"])
 
 
@@ -425,7 +425,7 @@ def test_the_single_layout_is_one_job_of_all_steps_per_chunk_on_one_node(tmp_pat
     assert config["tracking_path_name"].endswith("2009-01_2009-12") and config["run_parallel"] == 1
     assert [k for k in config if k.startswith("run_") and config[k] is True] == [
         "run_idfeature", "run_tracksingle", "run_gettracks", "run_trackstats", "run_identifymcs", "run_matchpf", "run_robustmcs",
-        "run_mapfeature", "run_speed", "run_dense_netcdf", "run_rainmap"]
+        "run_mapfeature", "run_speed", "run_trajectory", "run_dense_netcdf", "run_rainmap"]
     script = _read(jobs[0]["script"])
     assert "link_period_folders" not in script and "stitch_tracknumbers" not in script and "#SBATCH --nodes=1" in script
     # A chunk of one month is the plain job of the month in both layouts

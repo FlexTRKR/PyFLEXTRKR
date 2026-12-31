@@ -10,6 +10,7 @@ run_trackstats : True
 run_identifymcs : True
 run_mapfeature : True
 run_speed: True
+run_trajectory: True   # smooth trajectories of the tracks (docs/trajectory.md)
 
 # Parallel processing set up
 # run_parallel: 1 (local cluster), 2 (Dask MPI)

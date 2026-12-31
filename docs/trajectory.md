@@ -1,16 +1,18 @@
 # Smooth trajectories that stay close to the feature masks
 
-The center of a feature mask (`meanlat`, `meanlon`) jumps when the feature merges, splits, or grows on one side. `meanlat_smooth` and `meanlon_smooth` replace only the points that need a speed above a limit, so most jumps stay. The optional trajectory step adds positions that move smoothly and stay close to the mask, for maps, animations, and composites that follow the feature.
+The center of a feature mask (`meanlat`, `meanlon`) jumps when the feature merges, splits, or grows on one side. `meanlat_smooth` and `meanlon_smooth` replace only the points that need a speed above a limit, so most jumps stay. The trajectory step adds positions that move smoothly and stay close to the mask, for maps, animations, and composites that follow the feature.
 
 ## Use
 
-Every run script has two optional steps after the pixel files are written, because both need the track numbers of the pixels:
+Every run script has two steps after the pixel files are written, because both need the track numbers of the pixels:
 
 ```yaml
 run_speed: True         # movement by cross-correlation
 run_trajectory: True    # smooth trajectories, which use the movement if there is one
-speed_ccs: True         # MCS with rain or radar: also the movement of the cold cloud shield
+speed_ccs: True         # optional, MCS with rain or radar: also the movement of the cold cloud shield
 ```
+
+`run_speed` and `run_trajectory` are on in the configs in `config/`, except `run_trajectory` where the grid has x / y coordinates (see the limits below) and `run_speed` for cold pools. A config without `run_trajectory` runs without this step.
 
 For a finished run of any feature type (it needs the pixel files and the statistics, and adds the variables to the statistics):
 
@@ -21,7 +23,7 @@ python runscripts/run_trajectory.py config.yml --output both    # the .rows fold
 
 The script calculates a movement that the statistics do not have yet, and adds `movement_u` and `movement_v` to statistics of older versions. `--statistics`, `--stats_path`, and `--pixel_path` are for files with other names than those of the config (Tb-only MCS: `--pixel_path .../mcstracking_tb/<dates>/`).
 
-Draw the new track center on the MCS maps with `--track_center ccs` (or `pf`) in `plot_mcs_tracks.py`, or `--set track_center=ccs` in the animation scripts.
+Draw the trajectory on the maps with `--track_center`: `ccs` or `pf` in `plot_mcs_tracks.py`, `feature` in `plot_cell_tracks.py` and `plot_generic_tracks.py`. In the animation scripts it is `--set track_center=ccs`.
 
 ### Is it safe for existing files?
 
@@ -212,10 +214,13 @@ The files of different times are independent, and so are the tracks, so the work
 
 One node is enough for the trajectory step: the fits take 2 to 5 s and the writing 11 s, however many nodes there are. More nodes help the speed step more.
 
+Radar MCS tracking with 5-minute data (MRMS on the 3-km HRRR grid, June 2025, 8641 files, 243,224 tracks, row tables), 64 workers: 2.0 min for the trajectory step with one mask, of this 31 s for reading the masks.
+
 Statistics made before December 2026 with `area_method: latlon` have movement distances and speeds from a mean pixel length. The current code uses the east-west and north-south grid steps, so its values are different away from the equator. `run_trajectory.py` keeps the movement that is in the file.
 
 ## Limits
 
+- The step needs longitudes and latitudes in degrees. It does not work for domains in x / y (idealized simulations), periodic or not.
 - The trajectory uses later times too, so it cannot be made in real time.
 - Features are identified in every frame on its own, so what is one feature at one time can be several at the next, for example a large cloud shield. The feature that continues the track can then be many times larger or smaller, and its center jumps. The trajectory follows within the limit, so a kink can stay. A larger `trajectory_max_offset` removes it.
 - With `area_method: fixed`, the movement components are along the grid axes. On a grid that is not aligned with north they are slightly rotated.

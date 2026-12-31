@@ -19,7 +19,7 @@ default) keeps 1 degree of longitude as wide as 1 degree of latitude, but at 29.
 range circles come out 15 % too wide; here they are round.
 
 The same frames with plot_cell_tracks.py alone (these are the options of the demo script, and of the `Options:` line that this script prints):
-    python ../plot_cell_tracks.py -s 2014-08-07T12:00 -e 2014-08-07T15:00 -c ../../config/config_cell_demo.yml \
+    python ../plot_cell_tracks.py -s 2014-08-07T12:00 -e 2014-08-07T15:00 -c ../../config/config_cell_demo.yml --track_center feature \
         --radar_lat 29.4719 --radar_lon -95.0787 --extent -96.163 -93.994 28.528 30.416 --subset 1 \
         --projection LambertConformal --central_longitude -95.0787 --central_latitude 29.4719 --standard_parallels 29.4719 \
         --title_prefix "NEXRAD (KHGX)" --figsize 8 7.2 --lon_ticks -96 -95.5 -95 -94.5 -94 --lat_ticks 28.5 29 29.5 30 \
@@ -45,6 +45,7 @@ end_date = "2014-08-07T15:00"
 # Another config file without editing this script: --set config_file=/path/to/config.yml
 config_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'config', 'config_cell_demo.yml')
 time_format = 'yyyymodd_hhmmss'
+track_center = 'feature'    # draw the smooth trajectory (runscripts/run_trajectory.py); None: the center of the feature
 parallel_mode = 1
 n_workers = 16
 

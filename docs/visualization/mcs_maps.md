@@ -23,7 +23,7 @@ The figure size comes from the shape of the map (`--extent`, or the domain of th
 stretched look is `--map_aspect auto`. See [options.md](options.md#shape-of-the-map-and-the-figure-size). A map much wider than high (the 60S-60N band of the
 globe, the Sahel) gets margins in inches for the titles and the longitude labels, so the figure is not taller than the maps need.
 
-![tbpf, 2 panels](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/mcs_tbpf_2panel.png)
+![tbpf, 2 panels](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/mcs_tbpf_2panel_trajectory.png)
 
 ### Colorbars
 
@@ -58,7 +58,6 @@ numbers (`--track_text_size`).
 | `--panels` | `2` | 1 panel (Tb and the second field on one map, MCS outlined by track) or 2 panels (Tb \| second field with the MCS shaded) |
 | `--tb_varname` | `tb` | Tb variable name in the pixel-level files |
 | `--var2_varname`, `--dbz_varname` | — | variable name of the second field in the pixel-level files (default: precipitation for tbpf, reflectivity_comp for tbze; 'reflectivity_lowlevel' is the low-level reflectivity) |
-| `--track_center` | (none) | draw a smooth trajectory of the [trajectory step](../trajectory.md): `ccs` or `pf` (replaces `--track_smooth`) |
 | `--track_smooth` | `1` | use the smoothed track center (meanlon_smooth, meanlat_smooth) if the stats file has it (0:no, 1:yes) |
 | `--perim_thick` | — | MCS outline width [km] (default 10, 6 for 1-panel tbze) |
 | `--perim_width` | — | MCS outline width in pixels (replaces --perim_thick) |
@@ -109,7 +108,7 @@ feature on its own ([options.md](options.md)).
 cd config                                   # after bash demo_mcs_imerg.sh (it makes config_mcs_demo.yml and the tracking output)
 # 2 panels, left + right, in parallel on 4 workers (a compute node), one PNG per hour
 python ../visualization/plot_mcs_tracks.py -s 2019-01-25T00 -e 2019-01-27T00 -c config_mcs_demo.yml \
-    --layout left_right -p 1 --workers 4 --figsize 10 8 --output $SCRATCH/quicklooks/
+    --layout left_right -p 1 --workers 4 --figsize_x 10 --tight_margins 1 --output $SCRATCH/quicklooks/
 
 # a region, reading only that part of the pixel files, 1 panel, without the frames that have no MCS
 python ../visualization/plot_mcs_tracks.py -s 2019-01-25T12 -e 2019-01-25T18 -c config_mcs_demo.yml \

@@ -16,9 +16,9 @@ The parameters that are not set here have the values of DEFAULTS in pyflextrkr/v
 parameter is listed with comments in make_mcs_animation.py next to this file.
 
 The same frames with plot_mcs_tracks.py alone (these are the options of the demo script, and of the `Options:` line that this script prints):
-    python ../plot_mcs_tracks.py -s 2015-05-07T00 -e 2015-05-08T23 -c ../../config/config_mcs_demo.yml \
+    python ../plot_mcs_tracks.py -s 2015-05-07T00 -e 2015-05-08T23 -c ../../config/config_mcs_demo.yml --track_center ccs \
         --product tbze --panels 2 --layout left_right --var2_varname reflectivity_comp --projection LambertConformal \
-        --central_longitude -97 --standard_parallels 31 35 --draw_state 1 --figsize_x 12 --dpi 100 \
+        --central_longitude -97 --standard_parallels 31 35 --draw_state 1 --figsize_x 12 --tight_margins 1 --dpi 100 \
         --figbasename mcs_tbze_ --output /path/of/the/demo/quicklooks_trackpaths/
 
 The mp4 and the GIF of PNG files that are already plotted, with ffmpeg alone (explained in make_mcs_animation.py):
@@ -40,6 +40,7 @@ end_date = "2015-05-08T23"
 # Another config file without editing this script: --set config_file=/path/to/config.yml
 config_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'config', 'config_mcs_demo.yml')
 time_format = 'yyyymodd_hhmmss'
+track_center = 'ccs'    # draw the smooth trajectory (runscripts/run_trajectory.py); None: the center of the feature
 parallel_mode = 1
 n_workers = 16
 # 'reflectivity_comp' (composite) or 'reflectivity_lowlevel'
@@ -51,6 +52,7 @@ standard_parallels = [31, 35]
 draw_state = True
 # Figure: 12 inches wide, 100 dpi (1200 pixels); the height follows the shape of the map
 figsize_x = 12
+tight_margins = True    # little white space around the maps
 dpi = 100
 # FFmpeg animation parameters (explained in visualization/examples/make_mcs_animation.py, tested in docs/visualization/animations.md)
 playback_fps = 2       # PNG files shown per second = the playback speed (larger = faster): hourly files, so 2 hours of data per second,

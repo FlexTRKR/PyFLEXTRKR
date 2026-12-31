@@ -60,7 +60,7 @@ echo 'Tracking is done.'
 echo 'Making quicklook plots ...'
 quicklook_dir=${dir_demo}'/quicklooks_trackpaths/'
 python ../visualization/plot_mcs_tracks.py -s '2020-01-01T00' -e '2020-01-03T00' \
-    -c ${config_demo} --layout left_right -p 1 --figsize 10 8 --output ${quicklook_dir}
+    -c ${config_demo} --track_center ccs --layout left_right -p 1 --figsize_x 10 --tight_margins 1 --output ${quicklook_dir}
 echo 'View quicklook plots here: '${quicklook_dir}
 
 # Make animation using ffmpeg

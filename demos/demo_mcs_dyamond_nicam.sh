@@ -66,8 +66,8 @@ enddate='2020-02-02T00'
 echo 'Making quicklook plots ...'
 quicklook_dir=${dir_demo}'/quicklooks_trackpaths/'
 python ../visualization/plot_mcs_tracks.py -s ${startdate} -e ${enddate} \
-    -c ${config_demo} \
-    --layout top_bottom --figsize 10 10 \
+    -c ${config_demo} --track_center ccs \
+    --layout top_bottom --figsize_x 10 --tight_margins 1 \
     -p 1 \
     --extent ${minlon} ${maxlon} ${minlat} ${maxlat} \
     --figbasename ${figbasename} \
@@ -77,7 +77,7 @@ echo 'View quicklook plots here: '${quicklook_dir}
 # Make animation using ffmpeg
 echo 'Making animations from quicklook plots ...'
 ffmpeg -framerate 2 -pattern_type glob -i ${quicklook_dir}'*.png' -c:v libx264 -r 10 -crf 20 -pix_fmt yuv420p \
-    -vf "scale=1200:-1" \
+    -vf "scale=1200:-2" \
     -y ${quicklook_dir}quicklook_animation.mp4
 echo 'View animation here: '${quicklook_dir}quicklook_animation.mp4
 

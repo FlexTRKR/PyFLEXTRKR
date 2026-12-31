@@ -2,7 +2,7 @@
 
 Maps and animations of PyFLEXTRKR tracking of mesoscale convective systems (MCS) and isolated deep convection (IDC) from Tb and 3D radar. The tracking itself is described in [tbradar_mcs_idc.md](../tbradar_mcs_idc.md).
 
-![MCS and IDC over the US, MRMS, 14 June 2025, 12 UTC](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/mcs_idc_mrms_20250614_12utc.png)
+![MCS and IDC over the US, MRMS, 14 June 2025, 12 UTC](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/mcs_idc_mrms_20250614_12utc_trajectory.png)
 
 *14 June 2025, 12 UTC, from MRMS data. (a) Tb; (b) low-level radar reflectivity. MCS 170 and 171 have purple tracks. The IDC have thin yellow outlines and orange tracks.*
 

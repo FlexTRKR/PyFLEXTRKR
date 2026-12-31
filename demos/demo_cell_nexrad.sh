@@ -59,7 +59,7 @@ quicklook_dir=${dir_demo}'/quicklooks_trackpaths/'
 # The options of ../visualization/examples/make_cell_animation_nexrad.py: a square map of 2 x 105 km around the radar on a LambertConformal projection
 # centered on it (round range circles), title, coastlines, country and state borders
 python ../visualization/plot_cell_tracks.py -s '2014-08-07T12' -e '2014-08-07T15' \
-    -c ${config_demo} --radar_lat 29.4719 --radar_lon -95.0787 --extent -96.163 -93.994 28.528 30.416 --subset 1 \
+    -c ${config_demo} --track_center feature --radar_lat 29.4719 --radar_lon -95.0787 --extent -96.163 -93.994 28.528 30.416 --subset 1 \
     --projection LambertConformal --central_longitude -95.0787 --central_latitude 29.4719 --standard_parallels 29.4719 \
     --title_prefix 'NEXRAD (KHGX)' --figsize 8 7.2 --lon_ticks -96 -95.5 -95 -94.5 -94 --lat_ticks 28.5 29 29.5 30 \
     --draw_land 1 --land_linewidth 1 --draw_border 1 --draw_state 1 --map_resolution 10m --figbasename cell_tracks_ \

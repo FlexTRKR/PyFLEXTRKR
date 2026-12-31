@@ -62,7 +62,7 @@ python runscripts/run_generic_tracking.py my_config.yml     # any 2D feature
 
 ### MCS and isolated deep convection over the US
 
-![](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/mcs_idc_mrms_20250613_3days.gif)
+![](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/mcs_idc_mrms_20250613_3days_trajectory.gif)
 
 *Tb (left) and radar reflectivity (right), 13-15 June 2025. MCSs have purple tracks and numbers; isolated deep convection has thin yellow outlines. [Method and settings](docs/tbradar_mcs_idc.md)*
 
@@ -74,25 +74,25 @@ python runscripts/run_generic_tracking.py my_config.yml     # any 2D feature
 
 ### Convective cells from a NEXRAD radar
 
-![](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/cell_nexrad_20140807.gif)
+![](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/cell_nexrad_20140807_trajectory.gif)
 
 *Composite reflectivity near Houston, 7 August 2014, with cell outlines, and tracks colored by lifetime. [Demo](demos/demo_cell_nexrad.sh)*
 
 ### Regional MCSs over the Sahel
 
-![](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/mcs_sahel_2days.gif)
+![](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/mcs_sahel_2days_trajectory.gif)
 
 *Tb (top) and IMERG V07B precipitation (bottom), 22-23 August 2025. [Demo](demos/demo_mcs_imergv7_sahel.sh)*
 
 ### MCSs in a WRF simulation
 
-![](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/mcs_wrf_tbze_2days.gif)
+![](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/mcs_wrf_tbze_2days_trajectory.gif)
 
 *Simulated Tb (left) and radar reflectivity (right), 7-8 May 2015. [Demo](demos/demo_mcs_wrf_tbradar.sh)*
 
 ### 500 hPa geopotential height anomalies
 
-![](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/generic_z500_1979.gif)
+![](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/generic_z500_1979_trajectory.gif)
 
 *ERA5, June to August 1979, one frame per day. [Demo](demos/demo_generic_tracking.sh)*
 

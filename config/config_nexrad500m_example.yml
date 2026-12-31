@@ -14,9 +14,9 @@ run_trackstats: True
 # Map tracking to pixel files
 run_mapfeature: True
 # Movement speed by cross-correlation (movement_speed, movement_theta, movement_u, movement_v), added to the statistics
-run_speed: False
+run_speed: True
 # Smooth trajectories that stay close to the masks (feature_lat_track, feature_lon_track), added to the statistics (docs/trajectory.md)
-run_trajectory: False
+run_trajectory: True
 
 # Parallel processing set up
 # run_parallel: 1 (local cluster), 2 (Dask MPI)

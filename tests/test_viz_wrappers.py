@@ -164,7 +164,7 @@ def test_example_wrappers_give_their_maps(monkeypatch, tmp_path):
     assert (imerg['product'], imerg['panels'], imerg['figsize_x'], imerg['dpi']) == ('tbpf', 1, 8, 100)
     assert (imerg['cbar_thickness'], imerg['cbar_spacing']) == (0.02, 0.1) and imerg['extent'] is None and imerg['figsize'] is None
     himawari = mcs_cli.parse_cmd_args(run_mcs_wrapper('make_mcs_animation_himawari_tb', monkeypatch, tmp_path))
-    assert (himawari['product'], himawari['panels'], himawari['figsize'], himawari['dpi']) == ('tb', 1, [8., 8.], 100)
+    assert (himawari['product'], himawari['panels'], himawari['figsize_x'], himawari['tight_margins'], himawari['dpi']) == ('tb', 1, 8, 1, 100)
     sahel = mcs_cli.parse_cmd_args(run_mcs_wrapper('make_mcs_animation_imergv7_sahel', monkeypatch, tmp_path))
     assert (sahel['product'], sahel['panels'], sahel['layout']) == ('tbpf', 2, 'top_bottom')
     assert (sahel['figsize_x'], sahel['dpi'], sahel['fontsize'], sahel['title_prefix']) == (10, 100, 12, 'GPM Tb+IMERGv07')

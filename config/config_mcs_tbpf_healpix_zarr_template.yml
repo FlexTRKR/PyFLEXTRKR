@@ -24,6 +24,7 @@ run_matchpf : True           # parallel
 run_robustmcs : True         # serial
 run_mapfeature : True        # parallel
 run_speed : True             # parallel
+run_trajectory: True   # smooth trajectories of the tracks (docs/trajectory.md)
 # Optional steps after speed. The generator takes them from here (--rainmap on|off, --trackpcp on|off override)
 run_dense_netcdf : True      # stats_format rows: the dense netCDF file of the final statistics, stats/mcs_tracks_final_<dates>.nc (the file the old pipeline wrote; always on by default)
 run_rainmap : True           # monthly maps of the total and the MCS precipitation (stats/monthly/mcs_rainmap_YYYYMM.nc)

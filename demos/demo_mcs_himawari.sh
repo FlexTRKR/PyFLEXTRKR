@@ -54,7 +54,7 @@ echo 'Tracking is done.'
 quicklook_dir=${dir_demo}'/quicklooks_trackpaths/'
 # The options of ../visualization/examples/make_mcs_animation_himawari_tb.py: Tb only
 python ../visualization/plot_mcs_tracks.py -s '2021-10-24T00' -e '2021-10-25T00' \
-    -c ${config_demo} --product tb --panels 1 --figsize 8 8 --dpi 100 --figbasename mcs_tb_ -p 1 --output ${quicklook_dir}
+    -c ${config_demo} --track_center ccs --product tb --panels 1 --figsize_x 8 --tight_margins 1 --dpi 100 --figbasename mcs_tb_ -p 1 --output ${quicklook_dir}
 echo 'View quicklook plots here: '${quicklook_dir}
 
 # Make animation using ffmpeg

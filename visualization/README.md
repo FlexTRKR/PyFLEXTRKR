@@ -12,12 +12,12 @@ code, with their old defaults): [old script -> new command](../docs/visualizatio
 
 | set | scripts | produces | example | details |
 |---|---|---|---|---|
-| **MCS maps** | `plot_mcs_tracks.py`, `examples/make_mcs_animation*.py` | Tb with the tracked MCS (outline, path, number, PF circle) and a second field: precipitation (`--product tbpf`), radar reflectivity (`tbze`) or none (`tb`), on 1 or 2 panels; mp4 | ![](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/mcs_tbpf_2panel.png) | [mcs_maps.md](../docs/visualization/mcs_maps.md) |
+| **MCS maps** | `plot_mcs_tracks.py`, `examples/make_mcs_animation*.py` | Tb with the tracked MCS (outline, path, number, PF circle) and a second field: precipitation (`--product tbpf`), radar reflectivity (`tbze`) or none (`tb`), on 1 or 2 panels; mp4 | ![](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/mcs_tbpf_2panel_trajectory.png) | [mcs_maps.md](../docs/visualization/mcs_maps.md) |
 | **Global MCS animation** | `examples/make_mcs_animation.py` (its defaults) | the global MCS tracking on a Robinson map centered on the Pacific, 60S-60N | ![](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/global_robinson.png) | [global_mcs_animation.md](../docs/visualization/global_mcs_animation.md) |
-| **Convective cells** | `plot_cell_tracks.py`, `examples/make_cell_animation_nexrad.py` | composite reflectivity or echo-top height with the cell outlines, paths (colored by lifetime), numbers, radar range rings and azimuth lines; optionally the terrain, one outline color per track, only long-lived cells, cities and other radars; mp4 | ![](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/cell_refl.png) | [cell_maps.md](../docs/visualization/cell_maps.md) |
-| **Generic features** | `plot_generic_tracks.py` | any 2-D field (Z500 anomaly, vorticity, stream function) with the tracked features | ![](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/generic_z500.png) | [generic_maps.md](../docs/visualization/generic_maps.md) |
+| **Convective cells** | `plot_cell_tracks.py`, `examples/make_cell_animation_nexrad.py` | composite reflectivity or echo-top height with the cell outlines, paths (colored by lifetime), numbers, radar range rings and azimuth lines; optionally the terrain, one outline color per track, only long-lived cells, cities and other radars; mp4 | ![](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/cell_refl_trajectory.png) | [cell_maps.md](../docs/visualization/cell_maps.md) |
+| **Generic features** | `plot_generic_tracks.py` | any 2-D field (Z500 anomaly, vorticity, stream function) with the tracked features | ![](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/generic_z500_trajectory.png) | [generic_maps.md](../docs/visualization/generic_maps.md) |
 | **x / y domains** | `plot_cartesian_tracks.py` | idealized simulations and cold pools without a map, periodic boundaries | ![](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/cartesian_pbc.png) | [cartesian_maps.md](../docs/visualization/cartesian_maps.md) |
-| **MCS-IDC maps** | `examples/plot_mcs-idc_tracks.py` | MCS and isolated deep convection (IDC) from a Tb + 3D radar run (`track_idc: True`): Tb and radar reflectivity with the MCS (outline, shaded mask, path, number) and the IDC (thin lines); PNG per hour, mp4 | ![](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/mcs_idc_mrms_20250614_12utc_icon.png) | [mcs_idc_maps.md](../docs/visualization/mcs_idc_maps.md) (the older IDL data set: [`idl/`](idl)) |
+| **MCS-IDC maps** | `examples/plot_mcs-idc_tracks.py` | MCS and isolated deep convection (IDC) from a Tb + 3D radar run (`track_idc: True`): Tb and radar reflectivity with the MCS (outline, shaded mask, path, number) and the IDC (thin lines); PNG per hour, mp4 | ![](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/mcs_idc_mrms_20250614_12utc_icon_trajectory.png) | [mcs_idc_maps.md](../docs/visualization/mcs_idc_maps.md) (the older IDL data set: [`idl/`](idl)) |
 | **Batch examples** | `examples/` | shell and Slurm examples that make many quicklooks, and monthly mp4 files | | [examples/](examples) |
 
 ## More MCS looks
@@ -29,16 +29,16 @@ makes the tracking and the config file that the wrapper reads). The parameters a
 **Tb + radar reflectivity of a WRF run**, on the Lambert conformal grid of the data (`--product tbze --projection LambertConformal ...`: the map is the domain of the data, no `--extent` needed), 2 panels side by side (`--layout left_right`):
 [`examples/make_mcs_animation_wrf_tbze.py`](examples/make_mcs_animation_wrf_tbze.py)
 
-![WRF Tb and radar reflectivity](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/mcs_wrf_tbze.gif)
+![WRF Tb and radar reflectivity](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/mcs_wrf_tbze_trajectory.gif)
 
 **Tb + precipitation on 1 panel** (IMERG over South America; `--panels 1`: the figure size follows the shape of the map, no `--figsize` needed, the colorbars have the height of the map):
 [`examples/make_mcs_animation_imerg_1panel.py`](examples/make_mcs_animation_imerg_1panel.py)
 
-![IMERG 1 panel](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/mcs_imerg_1panel.gif)
+![IMERG 1 panel](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/mcs_imerg_1panel_trajectory.gif)
 
 **Tb only** (Himawari; `--product tb`): [`examples/make_mcs_animation_himawari_tb.py`](examples/make_mcs_animation_himawari_tb.py)
 
-![Himawari Tb only](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/mcs_himawari_tb.gif)
+![Himawari Tb only](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/mcs_himawari_tb_trajectory.gif)
 
 **Tb + precipitation on 2 panels over the Sahel** (IMERG V07B, 22-23 August 2025; the sample data are cropped to the map, so no `--extent`; white track halo): [`examples/make_mcs_animation_imergv7_sahel.py`](examples/make_mcs_animation_imergv7_sahel.py)
 with the demo [`demos/demo_mcs_imergv7_sahel.sh`](../demos/demo_mcs_imergv7_sahel.sh).
@@ -48,9 +48,9 @@ with the demo [`demos/demo_mcs_imergv7_sahel.sh`](../demos/demo_mcs_imergv7_sahe
 The NEXRAD demo (`demos/demo_cell_nexrad.sh`, KHGX) on a square map of 2 x 105 km around the radar, LambertConformal centered on it so that the range circles are round, with the coastline and the state borders
 (1 point, gray), and its animation: [`examples/make_cell_animation_nexrad.py`](examples/make_cell_animation_nexrad.py) (the mp4; `--set gif_width=800` also makes the GIF), options and details in [cell_maps.md](../docs/visualization/cell_maps.md#a-square-map-around-the-radar-nexrad).
 
-![NEXRAD cell tracking](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/cell_nexrad.png)
+![NEXRAD cell tracking](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/cell_nexrad_trajectory.png)
 
-![NEXRAD cell tracking animation](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/cell_nexrad_20140807.gif)
+![NEXRAD cell tracking animation](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/cell_nexrad_20140807_trajectory.gif)
 
 ## Options that all scripts share
 
@@ -71,7 +71,7 @@ Full table: [options.md](../docs/visualization/options.md). New in these scripts
 ![projections](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/projections.png)
 The track style on the Sahel (22 August 2025, 20:30 UTC; the commands are in [options.md](../docs/visualization/options.md#track-style-path-symbol-number-halo)):
 
-![track style options](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/track_style_options.png)
+![track style options](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/track_style_options_trajectory.png)
 
 ## Quick start
 
@@ -82,7 +82,7 @@ cd <repository>/config                      # the demo scripts run from here; a 
 
 # MCS: Tb + precipitation, 2 panels (left + right), one PNG per hour, on 4 workers (compute node)
 python ../visualization/plot_mcs_tracks.py -s 2019-01-25T00 -e 2019-01-27T00 -c config_mcs_demo.yml \
-    --layout left_right -p 1 --workers 4 --figsize 10 8 --output /path/to/quicklooks/
+    --layout left_right -p 1 --workers 4 --figsize_x 10 --tight_margins 1 --output /path/to/quicklooks/
 
 # the same with a Lambert conformal map, a white halo around the tracks and the numbers, bigger numbers
 python ../visualization/plot_mcs_tracks.py -s 2019-01-25T12 -e 2019-01-25T14 -c config_mcs_demo.yml --panels 1 \
