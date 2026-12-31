@@ -598,6 +598,17 @@ The other runs of the production on two nodes: GridRad v4, April-August, 18-23 m
 - **Years left out of the figures.** GridRad v4 (April-August only), 2026 (January-September), and on one node three years that were run again after a failure (2004: a slow node, 2010 and 2011: `matchpf` lost the connection to the Dask scheduler).
 - **The figures** come from [compare_mcs_idc_layouts.py](../Analysis/compare_mcs_idc_layouts.py). It reads the performance JSON of the campaign (`Analysis/collect_campaign_performance.py`), the logs of the one-job runs, and `sacct`.
 
+### Smooth trajectories (optional)
+
+The runs above did not include the optional `trajectory` step ([smooth trajectories](trajectory.md)). MRMS 2024 (8,755 hourly files, 84,647 tracks, dense netCDF statistics of 1 GB, cloud shield and precipitation features), median of 3 runs for the trajectories:
+
+| | 1 node, 32 workers | 1 node, 64 workers | 1 node, 100 workers | 2 nodes, 200 workers |
+|---|---|---|---|---|
+| Trajectories, both masks | 83 s | 54 s | 46 s | 38 s |
+| Movement of the cloud shield (`speed_ccs: True`), a second pass of the speed step | 185 s | 115 s | 100 s | 73 s |
+
+Of the 38-83 s, reading the pixel-level files takes 21-64 s, the fits 2-5 s and writing the statistics 11 s. Writing is serial, so a second node saves little time and costs more node-hours.
+
 ### The 2021 campaign
 
 The split campaign of 2021, step by step, made with `Analysis/collect_campaign_performance.py` and `Analysis/make_performance_tbpf_figures.py`, as for the [Tb+PF workflow](performance_tbpf.md):
