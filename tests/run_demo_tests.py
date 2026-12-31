@@ -138,7 +138,7 @@ DEMOS: Dict[str, DemoInfo] = {
         lat_range=(-60, 20),
         lon_range=(-80, 10),
         plot_script="visualization/plot_mcs_tracks.py",
-        plot_args="--track_center ccs -s '2019-01-25T00' -e '2019-01-27T00' --product tbpf --panels 1 --figsize_x 8 --tight_margins 1 --dpi 100 --cbar_thickness 0.02 --cbar_spacing 0.1 --figbasename mcs_tbpf_ -p 1",
+        plot_args="-s '2019-01-25T00' -e '2019-01-27T00' --product tbpf --panels 1 --figsize_x 8 --tight_margins 1 --dpi 100 --cbar_thickness 0.02 --cbar_spacing 0.1 --figbasename mcs_tbpf_ -p 1",
     ),
     "demo_mcs_imergv7_sahel": DemoInfo(
         name="demo_mcs_imergv7_sahel",
@@ -152,7 +152,7 @@ DEMOS: Dict[str, DemoInfo] = {
         lat_range=(0, 30),
         lon_range=(-20, 60),
         plot_script="visualization/plot_mcs_tracks.py",
-        plot_args="--track_center ccs -s '2025-08-22T00' -e '2025-08-24T00' --product tbpf --panels 2 --layout top_bottom --title_prefix 'GPM Tb+IMERGv07' --draw_border 1 --track_halo_color white --track_halo_alpha 0.7 --track_text_alpha 0.7 --show_pfdiam 1 --map_resolution 50m --figsize_x 10 --tight_margins 1 --dpi 100 --fontsize 12 --figbasename mcs_tbpf_ -p 1",
+        plot_args="-s '2025-08-22T00' -e '2025-08-24T00' --product tbpf --panels 2 --layout top_bottom --title_prefix 'GPM Tb+IMERGv07' --draw_border 1 --track_halo_color white --track_halo_alpha 0.7 --track_text_alpha 0.7 --show_pfdiam 1 --map_resolution 50m --figsize_x 10 --tight_margins 1 --dpi 100 --fontsize 12 --figbasename mcs_tbpf_ -p 1",
     ),
     "demo_mcs_imerg_mcsmip": DemoInfo(
         name="demo_mcs_imerg_mcsmip",
@@ -180,7 +180,7 @@ DEMOS: Dict[str, DemoInfo] = {
         lat_range=(-20, 5),
         lon_range=(-80, -40),
         plot_script="visualization/plot_mcs_tracks.py",
-        plot_args="--track_center ccs -s '2014-03-19T00' -e '2014-03-21T00' --layout top_bottom -p 1 --figsize_x 9 --tight_margins 1",
+        plot_args="-s '2014-03-19T00' -e '2014-03-21T00' --layout top_bottom -p 1 --figsize_x 9 --tight_margins 1",
     ),
     "demo_mcs_model25km": DemoInfo(
         name="demo_mcs_model25km",
@@ -195,7 +195,7 @@ DEMOS: Dict[str, DemoInfo] = {
         lon_range=(-180, 360),
         quicklook_subdir="quicklooks_robust",
         plot_script="visualization/plot_mcs_tracks.py",
-        plot_args="--track_center ccs -s '2007-05-07T00' -e '2007-05-12T00' --layout top_bottom -p 1 --figsize_x 10 --tight_margins 1",
+        plot_args="-s '2007-05-07T00' -e '2007-05-12T00' --layout top_bottom -p 1 --figsize_x 10 --tight_margins 1",
         animation_name="mcs_robust_animation.mp4",
     ),
     "demo_mcs_tbpf_idealized": DemoInfo(
@@ -211,7 +211,7 @@ DEMOS: Dict[str, DemoInfo] = {
         lat_range=(-90, 90),
         lon_range=(-180, 360),
         plot_script="visualization/plot_mcs_tracks.py",
-        plot_args="--track_center ccs -s '2020-01-01T00' -e '2020-01-03T00' --layout left_right -p 1 --figsize_x 10 --tight_margins 1",
+        plot_args="-s '2020-01-01T00' -e '2020-01-03T00' --layout left_right -p 1 --figsize_x 10 --tight_margins 1",
     ),
     # ── MCS Tb+Radar demos ──────────────────────────────────────────
     "demo_mcs_wrf_tbradar": DemoInfo(
@@ -226,7 +226,7 @@ DEMOS: Dict[str, DemoInfo] = {
         lat_range=(25, 55),
         lon_range=(-115, -75),
         plot_script="visualization/plot_mcs_tracks.py",
-        plot_args="--track_center ccs -s '2015-05-06T00' -e '2015-05-10T00' --product tbze --panels 2 --layout left_right --var2_varname reflectivity_comp --projection LambertConformal --central_longitude -97 --standard_parallels 31 35 --draw_state 1 --figsize_x 12 --tight_margins 1 --dpi 100 --figbasename mcs_tbze_ -p 1",
+        plot_args="-s '2015-05-06T00' -e '2015-05-10T00' --product tbze --panels 2 --layout left_right --var2_varname reflectivity_comp --projection LambertConformal --central_longitude -97 --standard_parallels 31 35 --draw_state 1 --figsize_x 12 --tight_margins 1 --dpi 100 --figbasename mcs_tbze_ -p 1",
     ),
     "demo_mcs_gridrad": DemoInfo(
         name="demo_mcs_gridrad",
@@ -240,7 +240,7 @@ DEMOS: Dict[str, DemoInfo] = {
         lat_range=(20, 55),
         lon_range=(-130, -60),
         plot_script="visualization/plot_mcs_tracks.py",
-        plot_args="--track_center ccs --product tbze --draw_state 1 -s '2020-08-10T00' -e '2020-08-13T00' --layout top_bottom -p 1 --figsize_x 10 --tight_margins 1",
+        plot_args="--product tbze --draw_state 1 -s '2020-08-10T00' -e '2020-08-13T00' --layout top_bottom -p 1 --figsize_x 10 --tight_margins 1",
     ),
     "demo_mcs_idc_mrms": DemoInfo(
         name="demo_mcs_idc_mrms",
@@ -255,7 +255,7 @@ DEMOS: Dict[str, DemoInfo] = {
         lat_range=(20, 55),
         lon_range=(-130, -60),
         plot_script="visualization/plot_mcs_tracks.py",
-        plot_args="--track_center ccs -s '2025-06-13T06' -e '2025-06-15T05' --product tbze --panels 2 --layout top_bottom --projection LambertConformal --central_longitude -97.5 --standard_parallels 38.5 --draw_state 1 --figsize_x 10 --dpi 100 --show_pfdiam 0 --figbasename mcsidc_ -p 1",
+        plot_args="-s '2025-06-13T06' -e '2025-06-15T05' --product tbze --panels 2 --layout top_bottom --projection LambertConformal --central_longitude -97.5 --standard_parallels 38.5 --draw_state 1 --figsize_x 10 --dpi 100 --show_pfdiam 0 --figbasename mcsidc_ -p 1",
     ),
     # ── MCS Tb-only demo ────────────────────────────────────────────
     "demo_mcs_himawari": DemoInfo(
@@ -271,7 +271,7 @@ DEMOS: Dict[str, DemoInfo] = {
         lat_range=(-60, 60),
         lon_range=(80, 200),
         plot_script="visualization/plot_mcs_tracks.py",
-        plot_args="--track_center ccs -s '2021-10-24T00' -e '2021-10-25T00' --product tb --panels 1 --figsize_x 8 --tight_margins 1 --dpi 100 --figbasename mcs_tb_ -p 1",
+        plot_args="-s '2021-10-24T00' -e '2021-10-25T00' --product tb --panels 1 --figsize_x 8 --tight_margins 1 --dpi 100 --figbasename mcs_tb_ -p 1",
     ),
     # ── Cell tracking demos ─────────────────────────────────────────
     "demo_cell_nexrad": DemoInfo(
@@ -289,7 +289,7 @@ DEMOS: Dict[str, DemoInfo] = {
         lat_range=(28, 32),
         lon_range=(-97, -93),
         plot_script="visualization/plot_cell_tracks.py",
-        plot_args="--track_center feature -s '2014-08-07T12' -e '2014-08-07T15' --radar_lat 29.4719 --radar_lon -95.0787 --extent -96.163 -93.994 28.528 30.416 --subset 1 --projection LambertConformal --central_longitude -95.0787 --central_latitude 29.4719 --standard_parallels 29.4719 --title_prefix 'NEXRAD (KHGX)' --figsize 8 7.2 --lon_ticks -96 -95.5 -95 -94.5 -94 --lat_ticks 28.5 29 29.5 30 --draw_land 1 --land_linewidth 1 --draw_border 1 --draw_state 1 --map_resolution 10m --figbasename cell_tracks_ -p 1",
+        plot_args="-s '2014-08-07T12' -e '2014-08-07T15' --radar_lat 29.4719 --radar_lon -95.0787 --extent -96.163 -93.994 28.528 30.416 --subset 1 --projection LambertConformal --central_longitude -95.0787 --central_latitude 29.4719 --standard_parallels 29.4719 --title_prefix 'NEXRAD (KHGX)' --figsize 8 7.2 --lon_ticks -96 -95.5 -95 -94.5 -94 --lat_ticks 28.5 29 29.5 30 --draw_land 1 --land_linewidth 1 --draw_border 1 --draw_state 1 --map_resolution 10m --figbasename cell_tracks_ -p 1",
         ffmpeg_framerate=4,
     ),
     "demo_cell_csapr": DemoInfo(
@@ -307,7 +307,7 @@ DEMOS: Dict[str, DemoInfo] = {
         lat_range=(-35, -30),
         lon_range=(-67, -62),
         plot_script="visualization/plot_cell_tracks.py",
-        plot_args="--track_center feature -s '2019-01-25T12' -e '2019-01-26T00' --radar_lat -32.12641 --radar_lon -64.72837 -p 1 --figsize 8 6.1",
+        plot_args="-s '2019-01-25T12' -e '2019-01-26T00' --radar_lat -32.12641 --radar_lon -64.72837 -p 1 --figsize 8 6.1",
     ),
     # ── Generic tracking demo ───────────────────────────────────────
     "demo_generic_tracking": DemoInfo(
@@ -323,7 +323,7 @@ DEMOS: Dict[str, DemoInfo] = {
         lat_range=(-90, 90),
         lon_range=(-180, 360),
         plot_script="visualization/plot_generic_tracks.py",
-        plot_args="--track_center feature -s '1979-06-01' -e '1979-08-31' --figsize 8 4 -p 1",
+        plot_args="-s '1979-06-01' -e '1979-08-31' --figsize 8 4 -p 1",
         ffmpeg_framerate=4,
     ),
 }

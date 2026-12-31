@@ -66,7 +66,7 @@ enddate='2020-02-02T00'
 echo 'Making quicklook plots ...'
 quicklook_dir=${dir_demo}'/quicklooks_trackpaths/'
 python ../visualization/plot_mcs_tracks.py -s ${startdate} -e ${enddate} \
-    -c ${config_demo} --track_center ccs \
+    -c ${config_demo} \
     --layout top_bottom --figsize_x 10 --tight_margins 1 \
     -p 1 \
     --extent ${minlon} ${maxlon} ${minlat} ${maxlat} \

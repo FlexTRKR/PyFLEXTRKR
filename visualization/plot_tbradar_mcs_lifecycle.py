@@ -48,6 +48,8 @@ from matplotlib.colors import BoundaryNorm
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 
+from pyflextrkr.visualization.trackstats import center_candidates, choose_center
+
 # Lifecycle stages: names, light shading of the series panels, dots on the map (the colors of the CONUS lifecycle figures)
 STAGE_NAMES = {1: "cloud only", 2: "unorganized", 3: "genesis", 4: "mature", 5: "decay", 6: "redeveloping"}
 STAGE_COLORS = {1: "#e6e6e6", 2: "#cdeccb", 3: "#fff7a8", 4: "#ffd2c4", 5: "#cfe6f5", 6: "#e1d1f0"}
@@ -173,7 +175,7 @@ def run_settings(final):
             "time_res": float(attrs.get("time_resolution_hour", 1.0))}
 
 
-def read_track(final, track, track_center=None):
+def read_track(final, track, track_center="auto"):
     """
     The statistics of one track from the final row tables.
 
@@ -183,8 +185,8 @@ def read_track(final, track, track_center=None):
         track: int
             Track number (1-based: the pixel value of cloudtracknumber; the row of the tracks table is track - 1).
         track_center: string, optional
-            Smooth trajectory of the step run_trajectory that is the path of the track: 'ccs' or 'pf' (default None: the center of the
-            cold cloud shield).
+            Path of the track, see center_candidates in pyflextrkr/visualization/trackstats.py (default 'auto': the smooth trajectory of
+            the cold cloud shield if the tables have it, else its smoothed center, else its mean center).
 
     Returns:
         t: dictionary
@@ -206,10 +208,8 @@ def read_track(final, track, track_center=None):
     t["hours"] = (t["time"] - t["time"][0]) / 3600.0
     t["stage"] = entries["lifecycle_stage"].to_numpy() if "lifecycle_stage" in entries else np.zeros(n, int)
     t["mcs_status"] = entries["pf_mcsstatus"].to_numpy() == 1
-    # The path: the center of the cold cloud shield, or the trajectory
-    lon_name, lat_name = (f"{track_center}_lon_track", f"{track_center}_lat_track") if track_center else ("meanlon", "meanlat")
-    if lon_name not in entries:
-        raise ValueError(f"{final} has no {lon_name}: run the trajectory step first (runscripts/run_trajectory.py)")
+    # The path: the trajectory, or the center of the cold cloud shield
+    lon_name, lat_name = choose_center(entries, center_candidates(track_center, "ccs", ("meanlon", "meanlat")), final)
     t["lon"], t["lat"] = entries[lon_name].to_numpy(float), entries[lat_name].to_numpy(float)
     # The staging inputs (summed over the PFs, NaN as 0) and the other series
     pf_sum = lambda name: np.nansum(np.stack([entries[c].to_numpy(float) for c in entries if c.startswith(f"{name}__")], axis=1), axis=1)
@@ -469,7 +469,7 @@ def upscale_text(t):
 
 
 def plot_track(paths, track, outdir, nframes=8, margin=1.0, ms_min_jump=10000.0, prefix="", fade="peak", dbz_min=10.0,
-               track_center=None):
+               track_center="auto"):
     """
     The lifecycle figure of one MCS track.
 
@@ -492,7 +492,7 @@ def plot_track(paths, track, outdir, nframes=8, margin=1.0, ms_min_jump=10000.0,
             Fading of the snapshots (snapshot_alphas).
         dbz_min: float (default: 10)
             The lowest reflectivity drawn [dBZ].
-        track_center: string (default: None)
+        track_center: string (default: 'auto')
             Path of the track (read_track).
 
     Returns:
@@ -632,8 +632,9 @@ def main():
     parser.add_argument("--fade", choices=FADE_MODES, default="peak",
                         help="snapshot fading: around the largest convective area (peak, default) or the mature stage (mature, plateau, stage)")
     parser.add_argument("--dbz-min", type=float, default=10.0, help="lowest reflectivity drawn [dBZ] (default: 10)")
-    parser.add_argument("--track_center", default=None,
-                        help="path of the track: ccs or pf, a smooth trajectory of the step run_trajectory (default: the centers of the cloud shield)")
+    parser.add_argument("--track_center", default="auto",
+                        help="path of the track: auto (default): the smooth trajectory of the cloud shield if the tables have it, else its smoothed "
+                             "center, else its mean center; or ccs, pf, smooth, mean")
     parser.add_argument("--workers", type=int, default=1, help="processes (default: 1)")
     args = parser.parse_args()
     # The jobs: one per track

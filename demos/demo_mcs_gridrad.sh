@@ -60,7 +60,7 @@ echo 'Making quicklook plots ...'
 # For plotting robust MCS tracks
 quicklook_dir=${dir_demo}'/quicklooks_trackpaths/'
 python ../visualization/plot_mcs_tracks.py -s '2020-08-10T00' -e '2020-08-13T00' \
-    -c ${config_demo} --track_center ccs --product tbze --draw_state 1 --layout top_bottom -p 1 --workers 8 --figsize_x 10 --tight_margins 1 --output ${quicklook_dir}
+    -c ${config_demo} --product tbze --draw_state 1 --layout top_bottom -p 1 --workers 8 --figsize_x 10 --tight_margins 1 --output ${quicklook_dir}
 echo 'View quicklook plots here: '${quicklook_dir}
 
 # # For plotting Tb-only MCS tracks
@@ -68,7 +68,7 @@ echo 'View quicklook plots here: '${quicklook_dir}
 # trackstats_file=${dir_demo}'/stats/mcs_tracks_pf_20200810.0000_20200813.0000.nc'
 # pixel_path=${dir_demo}'mcstracking_tb/20200810.0000_20200813.0000/'
 # python ../visualization/plot_mcs_tracks.py -s '2020-08-10T00' -e '2020-08-13T00' \
-#    -c ${config_demo} --track_center ccs --product tbze --draw_state 1 --layout top_bottom -p 1 --workers 8 --figsize_x 10 --tight_margins 1 --output ${quicklook_dir} \
+#    -c ${config_demo} --product tbze --draw_state 1 --layout top_bottom -p 1 --workers 8 --figsize_x 10 --tight_margins 1 --output ${quicklook_dir} \
 #    --trackstats_file ${trackstats_file} --pixel_path ${pixel_path}
 # echo 'View quicklook plots here: '${quicklook_dir}
 
@@ -77,7 +77,7 @@ echo 'View quicklook plots here: '${quicklook_dir}
 # trackstats_file=${dir_demo}'/stats/trackstats_20200810.0000_20200813.0000.nc'
 # pixel_path=${dir_demo}'ccstracking/20200810.0000_20200813.0000/'
 # python ../visualization/plot_mcs_tracks.py -s '2020-08-10T00' -e '2020-08-13T00' \
-#    -c ${config_demo} --track_center ccs --product tbze --draw_state 1 --layout top_bottom -p 1 --workers 8 --figsize_x 10 --tight_margins 1 --output ${quicklook_dir} \
+#    -c ${config_demo} --product tbze --draw_state 1 --layout top_bottom -p 1 --workers 8 --figsize_x 10 --tight_margins 1 --output ${quicklook_dir} \
 #    --trackstats_file ${trackstats_file} --pixel_path ${pixel_path}
 # echo 'View quicklook plots here: '${quicklook_dir}
 

@@ -56,13 +56,13 @@ echo 'Tracking is done.'
 echo 'Making quicklook plots ... (robust MCS)'
 quicklook_dir1=${dir_demo}'/quicklooks_robust/'
 python ../visualization/plot_mcs_tracks.py -s '2007-05-07T00' -e '2007-05-12T00' \
-    -c ${config_demo} --track_center ccs --layout top_bottom -p 1 --figsize_x 10 --tight_margins 1 --output ${quicklook_dir1}
+    -c ${config_demo} --layout top_bottom -p 1 --figsize_x 10 --tight_margins 1 --output ${quicklook_dir1}
 echo 'View quicklook plots here: '${quicklook_dir1}
 
 #echo 'Making quicklook plots ... (Tb-only MCS)'
 #quicklook_dir2=${dir_demo}'/quicklooks_tb/'
 #python ../visualization/plot_mcs_tracks.py -s '2007-05-07T00' -e '2007-05-12T00' \
-#    -c ${config_demo} --track_center ccs --layout top_bottom -p 1 --figsize_x 10 --tight_margins 1 --output ${quicklook_dir2} \
+#    -c ${config_demo} --layout top_bottom -p 1 --figsize_x 10 --tight_margins 1 --output ${quicklook_dir2} \
 #    --trackstats_file "${HOME}/data/demo/mcs_tbpf/e3sm/stats/mcs_tracks_pf_20070507.0000_20070512.0000.nc" \
 #    --pixel_path "${HOME}/data/demo/mcs_tbpf/e3sm/mcstracking_tb/20070507.0000_20070512.0000/"
 #echo 'View quicklook plots here: '${quicklook_dir2}

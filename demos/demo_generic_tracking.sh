@@ -54,7 +54,7 @@ echo 'Tracking is done.'
 echo 'Making quicklook plots ...'
 quicklook_dir=${dir_demo}'/quicklooks_trackpaths/'
 python ../visualization/plot_generic_tracks.py -s '1979-06-01' -e '1979-08-31' \
-    -c ${config_demo} --track_center feature --figsize 8 4 -p 1 --output ${quicklook_dir}
+    -c ${config_demo} --figsize 8 4 -p 1 --output ${quicklook_dir}
 echo 'View quicklook plots here: '${quicklook_dir}
 
 # Make animation using ffmpeg

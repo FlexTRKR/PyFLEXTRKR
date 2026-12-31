@@ -84,17 +84,58 @@ def test_track_center_of_cell_and_generic_track_stats(synthetic, tmp_path):
     # (function, statistics, default position variables, names of the positions in the result)
     cases = [(trackstats.get_cell_track_stats, 'cell_stats', ('cell_meanlon', 'cell_meanlat'), ('cell_lon', 'cell_lat')),
              (trackstats.get_generic_track_stats, 'mcs_stats', ('meanlon', 'meanlat'), ('meanlon', 'meanlat'))]
-    # Loop over the map families: the trajectory is drawn if asked for, and a file without it stops with a clear message
+    # Loop over the map families: the trajectory is drawn if the file has it, and a file without it stops if it is asked for by name
     for k, (function, stats, (lon, lat), (out_lon, out_lat)) in enumerate(cases):
         with pytest.raises(ValueError, match='run_trajectory.py'):
             function(paths[stats], *period, track_center='feature')
         ds = xr.open_dataset(paths[stats]).load()
         ds['feature_lon_track'], ds['feature_lat_track'] = ds[lon] + 1.0, ds[lat] - 2.0
         ds.to_netcdf(tmp_path / f'{k}.nc')
-        default = function(str(tmp_path / f'{k}.nc'), *period)
-        track = function(str(tmp_path / f'{k}.nc'), *period, track_center='feature')
-        np.testing.assert_allclose(track[out_lon].values, default[out_lon].values + 1.0)
-        np.testing.assert_allclose(track[out_lat].values, default[out_lat].values - 2.0)
+        mean = function(str(tmp_path / f'{k}.nc'), *period, track_center='mean')
+        np.testing.assert_array_equal(mean[out_lon].values, function(paths[stats], *period)[out_lon].values)     # no trajectory: the mean center
+        for options in ({}, dict(track_center='feature')):
+            track = function(str(tmp_path / f'{k}.nc'), *period, **options)
+            np.testing.assert_allclose(track[out_lon].values, mean[out_lon].values + 1.0)
+            np.testing.assert_allclose(track[out_lat].values, mean[out_lat].values - 2.0)
+
+
+def test_mcs_positions_are_the_trajectory_then_the_smoothed_then_the_mean_center(synthetic, tmp_path, capsys):
+    _, paths = synthetic
+    period = ('2025-06-01T00:00:00', '2025-06-01T04:00:00', DT)
+    ds = xr.open_dataset(paths['mcs_stats']).load()
+    mean = ds['meanlon'].values.copy()
+    # The offset of the longitude tells which variable was read
+    lon = lambda name, **options: float(np.nanmean(trackstats.get_mcs_track_stats(str(tmp_path / name), *period, **options)['track_ccs_lon'].values
+                                                   - mean))
+    ds.to_netcdf(tmp_path / 'mean.nc')
+    for i, name in enumerate(('meanlon_smooth', 'ccs_lon_track', 'pf_lon_track')):
+        ds[name], ds[name.replace('lon', 'lat')] = ds['meanlon'] + i + 1.0, ds['meanlat']
+        ds.to_netcdf(tmp_path / f'{name}.nc')
+    assert lon('mean.nc') == pytest.approx(0) and lon('meanlon_smooth.nc') == pytest.approx(1)
+    assert 'run_trajectory.py' in capsys.readouterr().out                       # the fallback says how to get the trajectories
+    assert lon('pf_lon_track.nc') == pytest.approx(2)
+    assert 'ccs_lon_track' in capsys.readouterr().out
+    for center, offset in dict(mean=0, smooth=1, ccs=2, pf=3).items():
+        assert lon('pf_lon_track.nc', track_center=center) == pytest.approx(offset)
+    assert lon('meanlon_smooth.nc', use_smooth=False) == pytest.approx(0)
+
+
+def test_tb_only_maps_use_the_final_statistics_only_if_they_are_of_the_same_tracks(synthetic, tmp_path):
+    _, paths = synthetic
+    ds = xr.open_dataset(paths['mcs_stats'], decode_times=False).load()
+    tb, final = str(tmp_path / 'tb.nc'), str(tmp_path / 'final.nc')
+    ds.to_netcdf(tb)
+    assert trackstats.tb_trackstats_file(final, tb) == tb                       # no final statistics
+    ds.to_netcdf(final)
+    assert trackstats.tb_trackstats_file(final, tb) == tb                       # without trajectories
+    ds['ccs_lon_track'] = ds['meanlon']
+    ds.to_netcdf(str(tmp_path / 'with.nc'))
+    assert trackstats.tb_trackstats_file(str(tmp_path / 'with.nc'), tb) == str(tmp_path / 'with.nc')
+    assert trackstats.tb_trackstats_file(str(tmp_path / 'with.nc'), tb, 'mean') == tb
+    # Final statistics of another run in the same folder: other tracks
+    ds.isel(tracks=slice(1, None)).to_netcdf(str(tmp_path / 'other.nc'))
+    assert trackstats.tb_trackstats_file(str(tmp_path / 'other.nc'), tb) == tb
+    assert trackstats.tb_trackstats_file(str(tmp_path / 'other.nc'), tb, 'ccs') == str(tmp_path / 'other.nc')
 
 
 def test_cell_track_stats_min_hours(synthetic):

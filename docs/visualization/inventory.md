@@ -20,7 +20,7 @@ the old script, so existing commands, batch scripts and notebooks keep making th
 | `plot_subset_tbpf_mcs_tracks_1panel_demo.py` | `plot_mcs_tracks.py --panels 1 --skip_empty 1` | skips the frames without MCS |
 | `plot_subset_tbze_mcs_tracks_demo.py` | `plot_mcs_tracks.py --product tbze --dpi 300 --draw_state 1` | dpi 300, state borders |
 | `plot_subset_tbze_mcs_tracks_1panel_demo.py` | `plot_mcs_tracks.py --product tbze --panels 1 --dpi 300 --draw_state 1` | dpi 300, state borders |
-| `plot_subset_tb_mcs_tracks_demo.py` | `plot_mcs_tracks.py --product tb --dpi 300 --fontsize 13 --figsize 10 10 --skip_empty 1 --track_smooth 0` | Tb only, raw track center |
+| `plot_subset_tb_mcs_tracks_demo.py` | `plot_mcs_tracks.py --product tb --dpi 300 --fontsize 13 --figsize 10 10 --skip_empty 1 --track_center mean` | Tb only, raw track center |
 | `plot_subset_cell_tracks_demo.py` | `plot_cell_tracks.py` (`--product refl`) | |
 | `plot_subset_cell_tracks_ETH_demo.py` | `plot_cell_tracks.py --product eth --skip_empty 1` | echo-top height, skips the frames without cells |
 | `plot_subset_generic_tracks_demo.py` | `plot_generic_tracks.py` | workers from `nprocesses` of the config |

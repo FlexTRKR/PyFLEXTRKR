@@ -27,7 +27,7 @@ family page), so that a command without these options makes the same figure as t
 | `-p`, `--parallel` | `0` | flag to run in parallel (0:serial, 1:parallel) |
 | `--workers` | `4` | Number of Dask workers for parallel processing (default: 4; the generic and cartesian maps: nprocesses of the config) |
 | `--trackstats_file` | — | track stats file name (default: the final stats file of the config) |
-| `--track_center` | — | draw a smooth trajectory of the [trajectory step](../trajectory.md) as the track: `ccs` or `pf` for MCS (replaces `--track_smooth`), `feature` for cells and generic features (default: the center of the feature) |
+| `--track_center` | `auto` | positions of the tracks: `auto`: the smooth [trajectory](../trajectory.md#plot-the-trajectories) if the stats file has it, else the smoothed centers, else the mean centers; `ccs` or `pf` (MCS), `feature` (cells and generic features): this trajectory; `smooth`: the smoothed centers; `mean`: the mean centers |
 | `--pixel_path` | — | Pixel-level tracknumber mask files directory (default: from the config) |
 | `--time_format` | — | Pixel-level file datetime format |
 | `--track_lookback_days` | — | tracks that were initiated up to this many days before --start are drawn too (default: as the original script of the family: 4 days for MCS and generic maps, 30 for x/y maps, 0 for cell maps) |
@@ -207,7 +207,7 @@ All defaults are the looks of the old scripts. The options below change one elem
 ```bash
 # the four panels of the figure below: the Sahel on 22 August 2025 at 20:30 UTC, after bash demos/demo_mcs_imergv7_sahel.sh with speed_ccs: True in its config
 BASE="-s 2025-08-22T20 -e 2025-08-22T21 -c config/config_mcs_demo.yml --panels 1 --extent -20 60 0 30 --subset 1 --draw_border 1
-      --figsize_x 9 --dpi 80 --fontsize 11 --land_linewidth 1 --track_lookback_days 3 --track_center ccs"
+      --figsize_x 9 --dpi 80 --fontsize 11 --land_linewidth 1 --track_lookback_days 3"
 python visualization/plot_mcs_tracks.py $BASE --output a/                                                                    # (a) default
 python visualization/plot_mcs_tracks.py $BASE --output b/ --track_halo_color white --track_halo_width 1.5                    # (b) white halo
 python visualization/plot_mcs_tracks.py $BASE --output c/ --track_halo_color white --track_halo_width 2.5 --track_halo_alpha 0.4 \
@@ -216,7 +216,7 @@ python visualization/plot_mcs_tracks.py $BASE --output d/ --track_color red --tr
     --track_marker '*' --track_marker_size 12 --track_text_color blue                                                        # (d) red dashed path, star, blue numbers
 ```
 
-The paths are smooth [trajectories](../trajectory.md) (`--track_center ccs`). The MCSs of the Sahel mostly move westward. Tracks 1 and 3, the two long paths, have traveled
+The paths are smooth [trajectories](../trajectory.md). The MCSs of the Sahel mostly move westward. Tracks 1 and 3, the two long paths, have traveled
 about 1200 km in the first 20 hours of the sample data.
 
 ![track style options](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/track_style_options_trajectory.png)

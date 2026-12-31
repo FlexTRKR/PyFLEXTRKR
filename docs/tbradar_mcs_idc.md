@@ -365,7 +365,7 @@ The attributes of the variables and the global attributes (`mcs_lifecycle_*`) gi
 
 The panels:
 
-- (a) Composite reflectivity of the MCS at 8 equal time steps (every 4 h), only inside its cloud mask, with its convective radar features (SL3D convective updraft and convection) outlined. The path is the smooth [trajectory](trajectory.md) of the cold cloud shield (`--track_center ccs`; without it, the centers of the cloud shield), with dots colored by stage. The snapshots fade by stage (`--fade stage`): the mature hours are opaque and drawn on top (12, 16 and 20 h), genesis is at 35 % opacity (4 and 8 h), decay at 30 % (24 and 28 h) and unorganized at 15 % (0 h). The faint echo in the southwest is the young, unorganized MCS; the faint echo in the northeast is its decay.
+- (a) Composite reflectivity of the MCS at 8 equal time steps (every 4 h), only inside its cloud mask, with its convective radar features (SL3D convective updraft and convection) outlined. The path is the smooth [trajectory](trajectory.md) of the cold cloud shield (`--track_center mean`: the centers of the cloud shield), with dots colored by stage. The snapshots fade by stage (`--fade stage`): the mature hours are opaque and drawn on top (12, 16 and 20 h), genesis is at 35 % opacity (4 and 8 h), decay at 30 % (24 and 28 h) and unorganized at 15 % (0 h). The faint echo in the southwest is the young, unorganized MCS; the faint echo in the northeast is its decay.
 - (b) Stratiform and convective areas, with the stratiform floor of the mature stage.
 - (c) The major axis of the largest convective core and of the largest PF, with the 100 km line.
 - (d) Echo-top heights of the convection.
@@ -378,7 +378,7 @@ The shading gives the stage, and the pink bar the hours that pass the radar test
 ```bash
 python visualization/select_tbradar_mcs_lifecycle_tracks.py --configs "config_*.yml" --ntracks 5 --out selection.csv
 python visualization/plot_tbradar_mcs_lifecycle.py --selection selection.csv --outdir catalog --workers 16
-python visualization/plot_tbradar_mcs_lifecycle.py --config config.yml --mcs 112 --fade stage --dbz-min 0 --track_center ccs    # one MCS, by mcs_number (or --tracks); the example above
+python visualization/plot_tbradar_mcs_lifecycle.py --config config.yml --mcs 112 --fade stage --dbz-min 0    # one MCS, by mcs_number (or --tracks); the example above
 ```
 
 `--fade` sets how the reflectivity snapshots of panel (a) fade, so that some hours stand out:

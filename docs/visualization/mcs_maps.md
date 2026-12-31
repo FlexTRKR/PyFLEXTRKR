@@ -42,7 +42,7 @@ python ../visualization/plot_mcs_tracks.py -s 2019-01-25T13 -e 2019-01-25T14 -c 
 
 Pixel-level files: `time`, `longitude`, `latitude` (2-D), `tb` (`--tb_varname`), the second field, `cloudtracknumber`; track statistics: the final MCS
 statistics file (`mcs_tracks_final_*.nc`, or `mcs_tracks_tb_*.nc` for `--product tb`) with `base_time`, `track_duration`, `meanlon`/`meanlat`
-(`meanlon_smooth`/`meanlat_smooth` are used when present, `--track_smooth 0` uses the raw center) and the PF variables (`pf_lon_centroid`,
+(the smooth [trajectory](../trajectory.md#plot-the-trajectories) `ccs_lon_track`/`ccs_lat_track`, or else `meanlon_smooth`/`meanlat_smooth`, is used when present; see `--track_center`) and the PF variables (`pf_lon_centroid`,
 `pf_lat_centroid`, `pf_area`; without them no PF circle is drawn).
 
 ## Options of this family
@@ -58,7 +58,7 @@ numbers (`--track_text_size`).
 | `--panels` | `2` | 1 panel (Tb and the second field on one map, MCS outlined by track) or 2 panels (Tb \| second field with the MCS shaded) |
 | `--tb_varname` | `tb` | Tb variable name in the pixel-level files |
 | `--var2_varname`, `--dbz_varname` | — | variable name of the second field in the pixel-level files (default: precipitation for tbpf, reflectivity_comp for tbze; 'reflectivity_lowlevel' is the low-level reflectivity) |
-| `--track_smooth` | `1` | use the smoothed track center (meanlon_smooth, meanlat_smooth) if the stats file has it (0:no, 1:yes) |
+| `--track_smooth` | `1` | for a stats file without trajectories: use the smoothed track center (meanlon_smooth, meanlat_smooth) if it has it (0:no, 1:yes) |
 | `--perim_thick` | — | MCS outline width [km] (default 10, 6 for 1-panel tbze) |
 | `--perim_width` | — | MCS outline width in pixels (replaces --perim_thick) |
 | `--perim_color` | — | draw the MCS outlines in this color (default: magenta on Tb, a color per track on 1 panel) |

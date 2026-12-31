@@ -114,9 +114,11 @@ def add_common_arguments(parser, cartesian=False):
     parser.add_argument("--extent", nargs='+', help="map extent: lonmin lonmax latmin latmax (4 numbers or one quoted string)", default=None)
     parser.add_argument("--subset", help="flag to subset data (0:no, 1:yes)", type=int, default=0)
     if not cartesian:
-        parser.add_argument("--track_center", default=None,
-                            help="draw a smooth trajectory of the trajectory step (run_trajectory) as the track: ccs or pf for MCS, feature for "
-                                 "cells and generic features (<name>_lon_track, <name>_lat_track of the stats file; default: the center of the feature)")
+        parser.add_argument("--track_center", default="auto",
+                            help="positions of the tracks: auto (default): the smooth trajectory of the trajectory step (run_trajectory) if the stats "
+                                 "file has it, else the smoothed centers, else the mean centers of the features; ccs or pf (MCS), feature (cells and "
+                                 "generic features): this trajectory, with an error if the file does not have it; smooth: the smoothed centers; "
+                                 "mean: the mean centers")
         parser.add_argument("--projection", default="PlateCarree",
                             help="map projection: PlateCarree (default; central longitude 180 if the extent crosses the dateline), "
                                  "Robinson, Mollweide, EqualEarth, Mercator, LambertConformal, AlbersEqualArea, Orthographic, "

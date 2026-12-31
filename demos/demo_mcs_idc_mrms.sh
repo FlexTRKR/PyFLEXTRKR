@@ -55,7 +55,7 @@ echo 'Tracking is done.'
 
 # Make quicklook plots and an animation: Tb (top) and radar reflectivity (bottom) with the MCS and the IDC
 echo 'Making quicklook plots and animation ...'
-python ../visualization/examples/plot_mcs-idc_tracks.py --set config_file=${config_demo} --set track_center=ccs \
+python ../visualization/examples/plot_mcs-idc_tracks.py --set config_file=${config_demo} \
     --set start_date=2025-06-13T06 --set end_date=2025-06-15T05 \
     --set layout=top_bottom --set figsize_x=10 --set tight_margins=True --set n_workers=${nprocesses}
 echo 'View quicklook plots and animation here: '${dir_demo}'quicklooks_trackpaths/'

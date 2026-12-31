@@ -1,10 +1,12 @@
-# Smooth trajectories that stay close to the feature masks
+# Smooth trajectories of tracked features
 
-The center of a feature mask (`meanlat`, `meanlon`) jumps when the feature merges, splits, or grows on one side. `meanlat_smooth` and `meanlon_smooth` replace only the points that need a speed above a limit, so most jumps stay. The trajectory step adds positions that move smoothly and stay close to the mask, for maps, animations, and composites that follow the feature.
+The goal of the trajectory step is to show the path of a tracked feature as a smooth line on maps and in animations. The shape of a feature often changes irregularly: it merges with another one, splits, or grows on one side. Its center (`meanlat`, `meanlon`) then jumps, and a line through the centers is erratic. The step calculates positions that move smoothly and stay close to the feature.
+
+The trajectories are only for better visualization. They do not affect the tracking: the track numbers, the masks, and all other statistics stay the same.
 
 ## Use
 
-Every run script has two steps after the pixel files are written, because both need the track numbers of the pixels:
+For new runs, we recommend to turn on the speed and the trajectory steps, and to draw the trajectories in the maps:
 
 ```yaml
 run_speed: True         # movement by cross-correlation
@@ -12,7 +14,7 @@ run_trajectory: True    # smooth trajectories, which use the movement if there i
 speed_ccs: True         # optional, MCS with rain or radar: also the movement of the cold cloud shield
 ```
 
-`run_speed` and `run_trajectory` are on in the configs in `config/`, except `run_trajectory` where the grid has x / y coordinates (see the limits below) and `run_speed` for cold pools. A config without `run_trajectory` runs without this step.
+Both steps run after the pixel files are written, because they need the track numbers of the pixels. They are on in the configs in `config/`, except `run_trajectory` where the grid has x / y coordinates (see the [limits](#limits)) and both steps for cold pools. A config without `run_trajectory` runs without this step, so add the key to your own older configs.
 
 For a finished run of any feature type (it needs the pixel files and the statistics, and adds the variables to the statistics):
 
@@ -22,8 +24,6 @@ python runscripts/run_trajectory.py config.yml --output both    # the .rows fold
 ```
 
 The script calculates a movement that the statistics do not have yet, and adds `movement_u` and `movement_v` to statistics of older versions. `--statistics`, `--stats_path`, and `--pixel_path` are for files with other names than those of the config (Tb-only MCS: `--pixel_path .../mcstracking_tb/<dates>/`).
-
-Draw the trajectory on the maps with `--track_center`: `ccs` or `pf` in `plot_mcs_tracks.py`, `feature` in `plot_cell_tracks.py` and `plot_generic_tracks.py`. In the animation scripts it is `--set track_center=ccs`.
 
 ### Is it safe for existing files?
 
@@ -37,6 +37,52 @@ The steps never change a statistics file directly:
 If a step stops before 4, the old file is as it was, and the next run deletes the unfinished copy. The dense netCDF file is replaced in one operation. The `.rows` folder needs two renames: if the step stops exactly between them, the old folder is there as `.adding_old`, and the next run of the step puts it back.
 
 A second run replaces the trajectory variables and keeps all the others. The disk needs space for one more copy while the step runs. There is no backup after a successful run, so keep one of an archived data set.
+
+## Plot the trajectories
+
+The map scripts draw the trajectories without any option:
+
+```bash
+python visualization/plot_mcs_tracks.py -s 2019-01-25T00 -e 2019-01-27T00 -c config.yml -p 1 --output quicklooks/        # MCS
+python visualization/plot_cell_tracks.py -s 2014-08-07T12 -e 2014-08-07T15 -c config.yml -p 1 --output quicklooks/       # convective cells
+python visualization/plot_generic_tracks.py -s 1979-06-01 -e 1979-08-31 -c config.yml -p 1 --output quicklooks/          # other features
+```
+
+They take the first of these positions that the statistics file has, and print which one they draw:
+
+1. The smooth trajectory: `ccs_lon_track` and `ccs_lat_track` for MCS, `feature_lon_track` and `feature_lat_track` for cells and other features.
+2. The smoothed center, `meanlon_smooth` and `meanlat_smooth`. Only the MCS statistics have it. It replaces the points that need a speed above a limit, so most jumps stay.
+3. The mean center, `meanlon` and `meanlat` (cells: `cell_meanlon` and `cell_meanlat`).
+
+So the scripts also work with files from older versions. To draw the trajectories for such a run, add them first with `runscripts/run_trajectory.py` (see above).
+
+Choose the positions with `--track_center`:
+
+| `--track_center` | Positions |
+| --- | --- |
+| `auto` (default) | The first one of the list above |
+| `ccs`, `pf` | MCS: the trajectory of the cold cloud shield, or of the rain or radar feature |
+| `feature` | Cells and other features: their trajectory |
+| `smooth` | The smoothed center |
+| `mean` | The mean center |
+
+With a name other than `auto`, the script stops with an error if the file does not have these positions. For example, to compare the trajectories with the mean centers:
+
+```bash
+python visualization/plot_mcs_tracks.py -s 2019-01-25T00 -e 2019-01-27T00 -c config.yml -p 1 --output quicklooks_mean/ --track_center mean
+```
+
+The animation scripts in `visualization/examples/` and the lifecycle figure (`plot_tbradar_mcs_lifecycle.py`) choose in the same way. In the animation scripts the option is `--set track_center=mean`. The maps of x / y domains (`plot_cartesian_tracks.py`) always draw the mean center.
+
+In your own Python script, read the variables like any other statistics:
+
+```python
+from pyflextrkr.rowstats import load_trackstats
+ds = load_trackstats("stats/mcs_tracks_final_20190125.0000_20190127.0000.nc", variables=["ccs_lon_track", "ccs_lat_track"])
+lon, lat = ds["ccs_lon_track"].isel(tracks=0), ds["ccs_lat_track"].isel(tracks=0)      # path of the first MCS, NaN after its last time
+```
+
+All options of the map scripts: [options.md](visualization/options.md).
 
 ## Example
 

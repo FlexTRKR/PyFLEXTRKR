@@ -52,7 +52,7 @@ DEFAULTS = dict(
     # Cell outlines: color, transparency, width [pixels]; one color per track (a colormap name such as 'glasbey_dark'); a ring just outside
     # them; only the tracks that live at least min_hours [hour]
     perim_color=None, perim_alpha=None, perim_width=None, perim_cmap=None, perim_halo=None, min_hours=0.0,
-    track_center=None,                                    # 'feature': the smooth trajectory of the step run_trajectory
+    track_center=None,                                    # None ('auto'): the smooth trajectory if the file has it; or 'feature', 'mean'
     # Cities and other radars: [['name', lon, lat], ...]; a radar gets a range circle of radar_site_radius [km] (0: none)
     cities=None, radar_sites=None, radar_site_radius=None,
     # Style of the tracks (None: the default look)

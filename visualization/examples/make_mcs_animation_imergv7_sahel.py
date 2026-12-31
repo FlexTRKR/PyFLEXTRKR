@@ -17,7 +17,7 @@ The parameters that are not set here have the values of DEFAULTS in pyflextrkr/v
 parameter is listed with comments in make_mcs_animation.py next to this file.
 
 The same frames with plot_mcs_tracks.py alone (these are the options of the demo script, and of the `Options:` line that this script prints):
-    python ../plot_mcs_tracks.py -s 2025-08-22T00 -e 2025-08-24T00 -c ../../config/config_mcs_demo.yml --track_center ccs \
+    python ../plot_mcs_tracks.py -s 2025-08-22T00 -e 2025-08-24T00 -c ../../config/config_mcs_demo.yml \
         --product tbpf --panels 2 --layout top_bottom --title_prefix "GPM Tb+IMERGv07" --draw_border 1 \
         --track_halo_color white --track_halo_alpha 0.7 --track_text_alpha 0.7 --show_pfdiam 1 --map_resolution 50m \
         --figsize_x 10 --tight_margins 1 --dpi 100 --fontsize 12 --figbasename mcs_tbpf_ --output /path/of/the/demo/quicklooks_trackpaths/
@@ -41,7 +41,6 @@ end_date = "2025-08-24T00"
 # Another config file without editing this script: --set config_file=/path/to/config.yml
 config_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'config', 'config_mcs_demo.yml')
 time_format = 'yyyymodd_hhmmss'
-track_center = 'ccs'    # draw the smooth trajectory (runscripts/run_trajectory.py); None: the center of the feature
 parallel_mode = 1
 n_workers = 16
 # Figure: 10 inches wide, 100 dpi (1000 pixels); the height follows the shape of the map
