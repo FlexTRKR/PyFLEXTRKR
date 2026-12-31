@@ -77,6 +77,7 @@ def test_new_options_default_to_the_original_look():
     assert args['projection'] == 'PlateCarree' and args['central_longitude'] is None and args['lat_range'] is None
     assert args['track_halo_color'] is None and args['track_color'] is None and args['track_marker'] is None
     assert args['periodic_perimeter'] == 'none' and args['track_smooth'] == 1 and args['skip_empty'] is None
+    assert args['track_center'] == 'auto'
     assert args['workers'] == 4 and args['map_aspect'] == 'equal' and args['show_track_numbers'] is None
     # the generic and x/y families take the number of workers from the config, as their old scripts did
     assert generic_cli.parse_cmd_args(REQUIRED)['workers'] is None
@@ -168,7 +169,7 @@ def test_legacy_defaults_of_the_main_families():
     tbze = mcs_cli.parse_cmd_args(REQUIRED, legacy_name='plot_subset_tbze_mcs_tracks_demo')
     assert (tbze['product'], tbze['panels'], tbze['dpi'], tbze['draw_state']) == ('tbze', 2, 300, 1)
     tb = mcs_cli.parse_cmd_args(REQUIRED, legacy_name='plot_subset_tb_mcs_tracks_demo')
-    assert (tb['product'], tb['panels'], tb['figsize'], tb['track_smooth'], tb['workers']) == ('tb', 1, [10., 10.], 0, None)
+    assert (tb['product'], tb['panels'], tb['figsize'], tb['track_center'], tb['workers']) == ('tb', 1, [10., 10.], 'mean', None)
     eth = cell_cli.parse_cmd_args(REQUIRED, legacy_name='plot_subset_cell_tracks_ETH_demo')
     assert (eth['product'], eth['skip_empty']) == ('eth', 1)
     psi = generic_cli.parse_cmd_args(REQUIRED, legacy_name='plot_subset_psi_tracks_demo')

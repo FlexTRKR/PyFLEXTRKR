@@ -3,9 +3,9 @@
 PyFLEXTRKR tracks mesoscale convective systems (MCS) and isolated deep convection (IDC) together, from infrared brightness temperature (Tb), 3D radar reflectivity and hourly precipitation. The method is that of the US MCS-IDC data set of
 [Li et al. (2021, ESSD)](https://doi.org/10.5194/essd-13-827-2021), which was made with the IDL version of FLEXTRKR. The radar definition of an MCS is that of [Feng et al. (2019, J. Climate)](https://doi.org/10.1175/JCLI-D-19-0137.1).
 
-![MCS and isolated deep convection over the US, 13-15 June 2025: Tb and radar reflectivity](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/mcs_idc_mrms_20250613_3days.gif)
+![MCS and isolated deep convection over the US, 13-15 June 2025: Tb and radar reflectivity](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/mcs_idc_mrms_20250613_3days_trajectory.gif)
 
-*MCS and IDC from MRMS, 13-15 June 2025, hourly. (a) Tb with the MCS outlined in magenta. (b) Low-level reflectivity with the MCS shaded. Purple: MCS tracks with their numbers. Thin yellow outlines and orange tracks: IDC. [Sharper video (mp4)](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/mcs_idc_mrms_20250613_3days.mp4). Made with [plot_mcs-idc_tracks.py](../visualization/examples/plot_mcs-idc_tracks.py).*
+*MCS and IDC from MRMS, 13-15 June 2025, hourly. (a) Tb with the MCS outlined in magenta. (b) Low-level reflectivity with the MCS shaded. Purple: MCS tracks with their numbers. Thin yellow outlines and orange tracks: IDC. [Sharper video (mp4)](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/mcs_idc_mrms_20250613_3days_trajectory.mp4). Made with [plot_mcs-idc_tracks.py](../visualization/examples/plot_mcs-idc_tracks.py).*
 
 ```bash
 python runscripts/run_mcs_tbpf_unified.py config.yml     # start from config/config_mcs_idc_mrms_example.yml
@@ -361,11 +361,11 @@ The attributes of the variables and the global attributes (`mcs_lifecycle_*`) gi
 
 **Example: MCS 112, GridRad v3, 14-16 May 2008.** It starts unorganized; genesis after 4 h, when the largest core reaches 100 km; mature after 9 h, when the stratiform area also reaches the median of the track; decay after 23 h.
 
-![Lifecycle stages of an MCS: reflectivity snapshots and the time series of the staging inputs](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/tbradar_mcs_idc_lifecycle_example_mcs112.png)
+![Lifecycle stages of an MCS: reflectivity snapshots and the time series of the staging inputs](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/tbradar_mcs_idc_lifecycle_example_mcs112_trajectory.png)
 
 The panels:
 
-- (a) Composite reflectivity of the MCS at 8 equal time steps (every 4 h), only inside its cloud mask, with its convective radar features (SL3D convective updraft and convection) outlined. The dots on the path are the centers of the cold cloud shield, colored by stage. The snapshots fade by stage (`--fade stage`): the mature hours are opaque and drawn on top (12, 16 and 20 h), genesis is at 35 % opacity (4 and 8 h), decay at 30 % (24 and 28 h) and unorganized at 15 % (0 h). The faint echo in the southwest is the young, unorganized MCS; the faint echo in the northeast is its decay.
+- (a) Composite reflectivity of the MCS at 8 equal time steps (every 4 h), only inside its cloud mask, with its convective radar features (SL3D convective updraft and convection) outlined. The path is the smooth [trajectory](trajectory.md) of the cold cloud shield (`--track_center mean`: the centers of the cloud shield), with dots colored by stage. The snapshots fade by stage (`--fade stage`): the mature hours are opaque and drawn on top (12, 16 and 20 h), genesis is at 35 % opacity (4 and 8 h), decay at 30 % (24 and 28 h) and unorganized at 15 % (0 h). The faint echo in the southwest is the young, unorganized MCS; the faint echo in the northeast is its decay.
 - (b) Stratiform and convective areas, with the stratiform floor of the mature stage.
 - (c) The major axis of the largest convective core and of the largest PF, with the 100 km line.
 - (d) Echo-top heights of the convection.
@@ -597,6 +597,17 @@ The other runs of the production on two nodes: GridRad v4, April-August, 18-23 m
 - **Input files.** The production years read the separate files of the data set (Tb, radar, Stage IV and melting level, each opened every hour). On one node this makes `idfeature` of MRMS 17 minutes slower than with the combined files (42 against 25 minutes).
 - **Years left out of the figures.** GridRad v4 (April-August only), 2026 (January-September), and on one node three years that were run again after a failure (2004: a slow node, 2010 and 2011: `matchpf` lost the connection to the Dask scheduler).
 - **The figures** come from [compare_mcs_idc_layouts.py](../Analysis/compare_mcs_idc_layouts.py). It reads the performance JSON of the campaign (`Analysis/collect_campaign_performance.py`), the logs of the one-job runs, and `sacct`.
+
+### Smooth trajectories (optional)
+
+The runs above did not include the optional `trajectory` step ([smooth trajectories](trajectory.md)). MRMS 2024 (8,755 hourly files, 84,647 tracks, dense netCDF statistics of 1 GB, cloud shield and precipitation features), median of 3 runs for the trajectories:
+
+| | 1 node, 32 workers | 1 node, 64 workers | 1 node, 100 workers | 2 nodes, 200 workers |
+|---|---|---|---|---|
+| Trajectories, both masks | 83 s | 54 s | 46 s | 38 s |
+| Movement of the cloud shield (`speed_ccs: True`), a second pass of the speed step | 185 s | 115 s | 100 s | 73 s |
+
+Of the 38-83 s, reading the pixel-level files takes 21-64 s, the fits 2-5 s and writing the statistics 11 s. Writing is serial, so a second node saves little time and costs more node-hours.
 
 ### The 2021 campaign
 

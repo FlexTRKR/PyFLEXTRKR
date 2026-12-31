@@ -439,7 +439,7 @@ class TestMovementSpeedEndToEnd:
         new_file = new.movement_speed(c_new)
         a = xr.open_dataset(old_file, decode_times=False, mask_and_scale=False)
         b = xr.open_dataset(new_file, decode_times=False, mask_and_scale=False)
-        assert set(a.data_vars) == set(b.data_vars)
+        assert set(b.data_vars) - set(a.data_vars) == {"movement_u", "movement_v"} and set(a.data_vars) <= set(b.data_vars)
         assert b.attrs["max_speed_thresh"] == a.attrs["max_speed_thresh"] == 50
         assert set(b.attrs) - {"speed_pairs_measured", "speed_pairs_without_movement"} == set(a.attrs) and set(b.coords) == set(a.coords)
         assert b.attrs["speed_pairs_measured"] == 7 + 11 and b.attrs["speed_pairs_without_movement"] == 0     # track 1: 7 pairs, track 2: 11

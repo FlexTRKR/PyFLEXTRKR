@@ -13,6 +13,7 @@ run_matchpf : True           # parallel
 run_robustmcs : True         # serial
 run_mapfeature : True        # parallel
 run_speed : True             # parallel
+run_trajectory: True   # smooth trajectories of the tracks (docs/trajectory.md)
 run_remap_healpix: True       # parallel
 
 # Parallel processing set up

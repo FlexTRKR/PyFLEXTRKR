@@ -219,6 +219,11 @@ The steps with a task per frame (matchpf, mapfeature, speed, the rain maps) divi
 gains less; identifymcs, robustmcs and the dense file are serial. trackpcp gains nothing from more nodes (2019: 20.8 min on 4 nodes, 20.1 min on one): its main process, which merges the
 records of the windows and holds the rows (34 GB), is the bottleneck.
 
+The campaign ran before the optional `trajectory` step ([smooth trajectories](trajectory.md)) existed, so the table has no row for it. Measured separately on a year of global hourly data (2020,
+8,784 files, 41,307 tracks, dense netCDF statistics) on **one** node with 100 workers: 1.7 min for the precipitation features, 2.2 min with the cloud shield as well (0.03 - 0.04 node-hours).
+The movement of the cloud shield (`speed_ccs: True`), which that trajectory can use, is a second pass of the speed step: the speed step takes 27.8 min instead of 13.2 min on the same node.
+The time on the 4 nodes of the stats job and with row tables was not measured.
+
 ### The campaign in compute time, and the cost of each step
 
 ![The IMERG 2020 campaign in compute time](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/perf_tbpf_imerg_2020_timeline.png)

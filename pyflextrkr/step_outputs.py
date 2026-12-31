@@ -40,7 +40,7 @@ from pyflextrkr.rowstats import stats_exists
 from pyflextrkr.step_timing import timed_step
 
 STEPS = ("idfeature", "tracksingle", "gettracks", "trackstats", "identifymcs", "matchpf", "robustmcs", "regionprops", "mapfeature",
-         "speed", "dense_netcdf", "rainmap", "monthly_stats", "trackpcp", "preprocess", "remap", "remap_healpix", "regrid_mask")
+         "speed", "trajectory", "dense_netcdf", "rainmap", "monthly_stats", "trackpcp", "preprocess", "remap", "remap_healpix", "regrid_mask")
 
 
 def track_file_name(new_basetime, filebase="track_"):
@@ -578,7 +578,8 @@ def _check_mapfeature(config, strict):
 
 def _check_speed(config, strict):
     """
-    The final statistics of the speed step: the file or .rows folder has movement_speed with at least one finite value.
+    The final statistics of the speed step: the file or .rows folder has movement_speed with at least one finite value (for
+    convective cells and generic features also without one: all of them can be too small or too short-lived in a short run).
 
     Args:
         config: dictionary
@@ -593,22 +594,25 @@ def _check_speed(config, strict):
         message: string
             What was found (shown in the log).
     """
+    none_ok = not strict and "mcsfinal_filebase" not in config
+    # speed_ccs: the movement of the cloud shield must be there too (it can be turned on after a first run)
+    needed = {"movement_speed"} | ({"ccs_movement_speed"} if config.get("speed_ccs", False) else set())
     if rows_mode(config):
-        rs, message = _open_rows(stats_output(config, config["mcsfinal_filebase"]))
+        rs, message = _open_rows(stats_output(config, config.get("motion_stats_filebase") or config["mcsfinal_filebase"]))
         if rs is None:
             return False, message
-        if "movement_speed" not in rs.meta["vars_2d"]:
-            return False, "movement_speed is not in the file"
+        if not needed <= set(rs.meta["vars_2d"]):
+            return False, ", ".join(sorted(needed - set(rs.meta["vars_2d"]))) + " is not in the file"
         n_finite = int(np.isfinite(np.asarray(rs["movement_speed"].flat, dtype=float)).sum())
-        return n_finite > 0, f"{n_finite} finite speeds"
-    ds, message = _open(_stats_file(config, config["mcsfinal_filebase"]))
+        return n_finite > 0 or none_ok, f"{n_finite} finite speeds"
+    ds, message = _open(_stats_file(config, config.get("motion_stats_filebase") or config["mcsfinal_filebase"]))
     if ds is None:
         return False, message
     with ds:
-        if "movement_speed" not in ds.variables:
-            return False, "movement_speed is not in the file"
+        if not needed <= set(ds.variables):
+            return False, ", ".join(sorted(needed - set(ds.variables))) + " is not in the file"
         n_finite = int(np.isfinite(np.ma.filled(ds["movement_speed"][:], np.nan).astype(float)).sum())
-    return n_finite > 0, f"{n_finite} finite speeds"
+    return n_finite > 0 or none_ok, f"{n_finite} finite speeds"
 
 
 def _check_trackpcp(config, strict):
@@ -962,6 +966,37 @@ def _check_unchecked(config, strict):
     return (not strict), "its outputs are not checked"
 
 
+def _check_trajectory(config, strict):
+    """
+    The smooth trajectories (pyflextrkr/trajectory.py): the final statistics have the variables of every mask.
+
+    Args:
+        config: dictionary
+            Loaded config of the run.
+        strict: bool
+            Not used: the question "can the step be skipped" and the check after the step are the same.
+
+    Returns:
+        ok: bool
+            True if the outputs pass the check.
+        message: string
+            What was found (shown in the log).
+    """
+    from pyflextrkr.trajectory import _statistics_path, output_names, trajectory_masks
+    path, rows = _statistics_path(config)
+    ds, message = _open_rows(path) if rows else _open(path)
+    if ds is None:
+        return False, message
+    if rows:
+        names = set(ds.meta["vars_2d"])
+    else:
+        with ds:
+            names = set(ds.variables)
+    missing = [v for name in trajectory_masks(config) for v in output_names(name) if v not in names]
+    return not missing, f"variables {missing} are missing" if missing else "all the trajectory variables are in the file"
+
+
+CHECKS["trajectory"] = _check_trajectory
 CHECKS["dense_netcdf"] = _check_dense_netcdf
 CHECKS_TBPF = {"identifymcs": _check_identifymcs_tb, "matchpf": _check_matchpf, "robustmcs": _check_robustmcs, "rainmap": _check_rainmap,
                "monthly_stats": _check_monthly_stats, "dense_netcdf": _check_dense_netcdf, "remap": _check_remap, "preprocess": _check_unchecked, "remap_healpix": _check_unchecked,
@@ -1064,8 +1099,8 @@ def run_step(step, config, state, func, client=None, **kwargs):
     return result
 
 
-STEPS_AFTER_TRACKSTATS = ("identifymcs", "matchpf", "robustmcs", "regionprops", "mapfeature", "speed", "dense_netcdf", "rainmap", "monthly_stats",
-                          "trackpcp",
+STEPS_AFTER_TRACKSTATS = ("identifymcs", "matchpf", "robustmcs", "regionprops", "mapfeature", "speed", "trajectory", "dense_netcdf", "rainmap",
+                          "monthly_stats", "trackpcp",
                           "remap_healpix", "regrid_mask")
 
 

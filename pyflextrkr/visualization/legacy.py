@@ -60,9 +60,9 @@ LEGACY = {
         defaults=dict(product='tbze', panels=1, dpi=300, draw_state=1, map_aspect='auto', **_OLD_MCS_STYLE),
     ),
     'plot_subset_tb_mcs_tracks_demo': dict(
-        script='plot_mcs_tracks.py', options='--product tb --dpi 300 --fontsize 13 --figsize 10 10 --skip_empty 1 --track_smooth 0 --map_aspect auto',
+        script='plot_mcs_tracks.py', options='--product tb --dpi 300 --fontsize 13 --figsize 10 10 --skip_empty 1 --track_center mean --map_aspect auto',
         defaults=dict(product='tb', panels=1, dpi=300, fontsize=13, figsize_x=12, figsize=[10., 10.], skip_empty=1, workers=None,
-                      track_smooth=0, map_aspect='auto', **_OLD_TB_STYLE),
+                      track_center='mean', map_aspect='auto', **_OLD_TB_STYLE),
     ),
     # --- convective cell maps (cell_cli)
     'plot_subset_cell_tracks_demo': dict(

@@ -31,7 +31,7 @@ from pyflextrkr.visualization.mapcore import (
     map_feature_styles, MCS_MAP_FEATURE_COLOR,
 )
 from pyflextrkr.visualization.runner import run_frames
-from pyflextrkr.visualization.trackstats import get_mcs_track_stats
+from pyflextrkr.visualization.trackstats import get_mcs_track_stats, tb_trackstats_file
 from pyflextrkr.visualization import mcs_map
 
 #-----------------------------------------------------------------------
@@ -77,7 +77,7 @@ def parse_cmd_args(argv=None, legacy_name=None):
                         help="color of the second field at and above its last level (out of bounds, high): on the map and the upper arrow of "
                              "the colorbar (default: the color of the last interval)")
     parser.add_argument("--track_smooth", type=int, default=1,
-                        help="use the smoothed track center (meanlon_smooth, meanlat_smooth) if the stats file has it (0:no, 1:yes)")
+                        help="for a stats file without trajectories: use the smoothed track center (meanlon_smooth, meanlat_smooth) if it has it (0:no, 1:yes)")
     parser.add_argument("--perim_thick", type=float, default=None, help="MCS outline width [km] (default 10, 6 for 1-panel tbze)")
     parser.add_argument("--perim_width", type=int, default=None, help="MCS outline width in pixels (replaces --perim_thick)")
     parser.add_argument("--perim_color", default=None, help="draw the MCS outlines in this color (default: magenta on Tb, a color per track on 1 panel)")
@@ -441,8 +441,9 @@ def main(argv=None, legacy_name=None):
     enddate = config["enddate"]
     if trackstats_file is None:
         if product == 'tb':
-            # Tb-only MCS tracking
-            trackstats_file = f"{stats_path}{config['mcstbstats_filebase']}{startdate}_{enddate}.nc"
+            # Tb-only MCS tracking (the movement and the trajectories are only in the final statistics)
+            final_file, tb_file = (f"{stats_path}{config[key]}{startdate}_{enddate}.nc" for key in ('mcsfinal_filebase', 'mcstbstats_filebase'))
+            trackstats_file = tb_trackstats_file(final_file, tb_file, args_dict.get('track_center', 'auto'))
         else:
             trackstats_file = f"{stats_path}{config['mcsfinal_filebase']}{startdate}_{enddate}.nc"
     if pixeltracking_path is None:
@@ -527,7 +528,8 @@ def main(argv=None, legacy_name=None):
 
     # Get track stats data (an MCS-IDC run: the tracks that are alive in the period, no lookback)
     track_dict = get_mcs_track_stats(trackstats_file, start_datetime if track_idc else start_datetime_4stats, end_datetime, dt_thres,
-                                     use_smooth=bool(args_dict.get('track_smooth', 1)), track_idc=track_idc)
+                                     use_smooth=bool(args_dict.get('track_smooth', 1)), track_idc=track_idc,
+                                     track_center=args_dict.get('track_center', 'auto'))
 
     # Serial option (run_parallel=0) or parallel option (run_parallel=1)
     run_frames(mcs_map.work_for_time_loop, datafiles, track_dict, map_info, plot_info, config,

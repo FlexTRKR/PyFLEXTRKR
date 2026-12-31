@@ -35,7 +35,7 @@ list is printed.
         --input-dir /pscratch/.../olr_pcp --root-path /pscratch/.../mcs_tbpf/2009 --account <account> [--stats-nodes 4] [--submit]
 
 The config template has the placeholders STARTDATE, ENDDATE and YEAR-MONTH (the period and the folder of the month) and INPUT_DIR, TRACK_DIR
-(--input-dir, --root-path), and RAW_DIR (--raw-dir: the model output that the remap step reads); the template decides whether the optional steps dense_netcdf, rainmap, monthly_stats and trackpcp run (run_dense_netcdf, run_rainmap,
+(--input-dir, --root-path), and RAW_DIR (--raw-dir: the model output that the remap step reads); the template decides whether the optional steps trajectory, dense_netcdf, rainmap, monthly_stats and trackpcp run (run_trajectory, run_dense_netcdf, run_rainmap,
 run_monthly_stats, run_trackpcp), --rainmap and --trackpcp override these two. A job that failed is written again (the same command) and only what is needed is submitted; a job that is not
 submitted in that call is taken as finished:
 
@@ -70,7 +70,7 @@ DEFAULT_PYTHON_ENV = sys.prefix
 CORE_TRACK_STEPS = ('idfeature', 'tracksingle', 'gettracks')
 CORE_STATS_STEPS = ('trackstats', 'identifymcs', 'matchpf', 'robustmcs', 'mapfeature', 'speed')
 OPTIONAL_TRACK_STEPS = ('preprocess', 'remap')
-OPTIONAL_STATS_STEPS = ('dense_netcdf', 'rainmap', 'monthly_stats', 'trackpcp', 'remap_healpix', 'regrid_mask')
+OPTIONAL_STATS_STEPS = ('trajectory', 'dense_netcdf', 'rainmap', 'monthly_stats', 'trackpcp', 'remap_healpix', 'regrid_mask')
 # CPUs (hardware threads) of a Dask worker of a multi-node stats job (--cpus-per-worker replaces it): one core with its hyperthread for a worker
 # of one thread on a node with 2 hardware threads per core (a NERSC Perlmutter CPU node has 256 of them)
 CPUS_PER_WORKER = 2

@@ -68,7 +68,7 @@ def test_rows_step_equals_dense_step_for_longer_lags(pixel_dir, lag):
 def test_the_robust_variables_are_kept_and_the_movement_variables_added(pixel_dir):
     _, rows = run_both(pixel_dir, "rows_c")
     robust = read_tables(make_config(pixel_dir, "rows_c")["stats_outpath"] + f"robust_{DATES}.rows")
-    assert set(rows.meta["vars_2d"]) == set(robust.meta["vars_2d"]) | set(MOVEMENT_NAMES)
+    assert set(rows.meta["vars_2d"]) == set(robust.meta["vars_2d"]) | set(MOVEMENT_NAMES) | {"movement_u", "movement_v"}
     assert np.array_equal(rows.entries["base_time"], robust.entries["base_time"])
     assert rows.meta["global_attrs"]["max_speed_thresh"] == 50
 

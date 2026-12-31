@@ -13,6 +13,7 @@ run_matchpf: True
 run_robustmcs: True
 run_mapfeature: True
 run_speed: True
+run_trajectory: True         # smooth trajectories that stay close to the masks (ccs_lat_track, pf_lat_track, ...; docs/trajectory.md)
 run_dense_netcdf: True       # the dense [tracks, times] netCDF file of the final statistics (mcs_tracks_final_<dates>.nc), next to the row tables
 run_monthly_stats: True      # monthly maps of the MCS and IDC precipitation and track statistics
 skip_completed_steps: False
@@ -196,6 +197,7 @@ track_number_for_speed: 'dbztracknumber'
 track_field_for_speed: 'reflectivity_comp'
 min_size_thresh_for_speed: 20          # [pixels]
 max_speed_thresh: 50                   # [m/s]
+speed_ccs: False                       # True: also the movement of the cold cloud shield (ccs_movement_*), which run_trajectory then uses for the cloud
 
 # Monthly statistics maps
 monthly_pcp_thresh: 0.01               # [mm/h]

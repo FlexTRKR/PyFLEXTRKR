@@ -48,6 +48,8 @@ from matplotlib.colors import BoundaryNorm
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 
+from pyflextrkr.visualization.trackstats import center_candidates, choose_center
+
 # Lifecycle stages: names, light shading of the series panels, dots on the map (the colors of the CONUS lifecycle figures)
 STAGE_NAMES = {1: "cloud only", 2: "unorganized", 3: "genesis", 4: "mature", 5: "decay", 6: "redeveloping"}
 STAGE_COLORS = {1: "#e6e6e6", 2: "#cdeccb", 3: "#fff7a8", 4: "#ffd2c4", 5: "#cfe6f5", 6: "#e1d1f0"}
@@ -173,7 +175,7 @@ def run_settings(final):
             "time_res": float(attrs.get("time_resolution_hour", 1.0))}
 
 
-def read_track(final, track):
+def read_track(final, track, track_center="auto"):
     """
     The statistics of one track from the final row tables.
 
@@ -182,6 +184,9 @@ def read_track(final, track):
             Folder of the final row tables (mcs_tracks_final_<dates>.rows).
         track: int
             Track number (1-based: the pixel value of cloudtracknumber; the row of the tracks table is track - 1).
+        track_center: string, optional
+            Path of the track, see center_candidates in pyflextrkr/visualization/trackstats.py (default 'auto': the smooth trajectory of
+            the cold cloud shield if the tables have it, else its smoothed center, else its mean center).
 
     Returns:
         t: dictionary
@@ -203,7 +208,9 @@ def read_track(final, track):
     t["hours"] = (t["time"] - t["time"][0]) / 3600.0
     t["stage"] = entries["lifecycle_stage"].to_numpy() if "lifecycle_stage" in entries else np.zeros(n, int)
     t["mcs_status"] = entries["pf_mcsstatus"].to_numpy() == 1
-    t["lon"], t["lat"] = entries["meanlon"].to_numpy(float), entries["meanlat"].to_numpy(float)
+    # The path: the trajectory, or the center of the cold cloud shield
+    lon_name, lat_name = choose_center(entries, center_candidates(track_center, "ccs", ("meanlon", "meanlat")), final)
+    t["lon"], t["lat"] = entries[lon_name].to_numpy(float), entries[lat_name].to_numpy(float)
     # The staging inputs (summed over the PFs, NaN as 0) and the other series
     pf_sum = lambda name: np.nansum(np.stack([entries[c].to_numpy(float) for c in entries if c.startswith(f"{name}__")], axis=1), axis=1)
     t["conv_area"], t["strat_area"] = pf_sum("pf_ccarea"), pf_sum("pf_sfarea")
@@ -461,7 +468,8 @@ def upscale_text(t):
     return f"Lifecycle {complete}, {t['nmature']} mature segment(s) | upscale growth {upscale}: {bits}"
 
 
-def plot_track(paths, track, outdir, nframes=8, margin=1.0, ms_min_jump=10000.0, prefix="", fade="peak", dbz_min=10.0):
+def plot_track(paths, track, outdir, nframes=8, margin=1.0, ms_min_jump=10000.0, prefix="", fade="peak", dbz_min=10.0,
+               track_center="auto"):
     """
     The lifecycle figure of one MCS track.
 
@@ -484,12 +492,14 @@ def plot_track(paths, track, outdir, nframes=8, margin=1.0, ms_min_jump=10000.0,
             Fading of the snapshots (snapshot_alphas).
         dbz_min: float (default: 10)
             The lowest reflectivity drawn [dBZ].
+        track_center: string (default: 'auto')
+            Path of the track (read_track).
 
     Returns:
         figname: string
             The PNG file.
     """
-    t = read_track(paths["final"], track)
+    t = read_track(paths["final"], track, track_center)
     settings = run_settings(paths["final"])
     line_thresh = settings["line_thresh"]
     files = pixel_files(paths, t["time"])
@@ -595,14 +605,14 @@ def plot_one(job):
 
     Args:
         job: tuple
-            (config file, track, outdir, nframes, margin, ms_min_jump, prefix, fade, dbz_min).
+            (config file, track, outdir, nframes, margin, ms_min_jump, prefix, fade, dbz_min, track_center).
 
     Returns:
         figname: string, or an error text
     """
-    config, track, outdir, nframes, margin, ms_min_jump, prefix, fade, dbz_min = job
+    config, track, outdir, nframes, margin, ms_min_jump, prefix, fade, dbz_min, track_center = job
     try:
-        return plot_track(run_paths(config), int(track), outdir, nframes, margin, ms_min_jump, prefix, fade, dbz_min)
+        return plot_track(run_paths(config), int(track), outdir, nframes, margin, ms_min_jump, prefix, fade, dbz_min, track_center)
     except Exception as err:      # one failed track must not stop the others: report it
         return f"FAILED {config} track {track}: {err!r}"
 
@@ -622,6 +632,9 @@ def main():
     parser.add_argument("--fade", choices=FADE_MODES, default="peak",
                         help="snapshot fading: around the largest convective area (peak, default) or the mature stage (mature, plateau, stage)")
     parser.add_argument("--dbz-min", type=float, default=10.0, help="lowest reflectivity drawn [dBZ] (default: 10)")
+    parser.add_argument("--track_center", default="auto",
+                        help="path of the track: auto (default): the smooth trajectory of the cloud shield if the tables have it, else its smoothed "
+                             "center, else its mean center; or ccs, pf, smooth, mean")
     parser.add_argument("--workers", type=int, default=1, help="processes (default: 1)")
     args = parser.parse_args()
     # The jobs: one per track
@@ -629,14 +642,14 @@ def main():
     if args.selection:
         sel = pd.read_csv(args.selection)
         jobs = [(r.config, int(r.track), f"{args.outdir}/{r.group}", args.nframes, args.margin, args.ms_min_jump,
-                 f"{r.run.replace('/', '_')}_", args.fade, args.dbz_min) for r in sel.itertuples()]
+                 f"{r.run.replace('/', '_')}_", args.fade, args.dbz_min, args.track_center) for r in sel.itertuples()]
     else:
         tracks = list(args.tracks or [])
         if args.mcs:
             # MCS number -> track number (the row of the tracks table + 1)
             numbers = pq.read_table(f"{run_paths(args.config)['final']}/tracks.parquet", columns=["mcs_number"]).to_pandas()["mcs_number"]
             tracks += [int(np.flatnonzero(numbers.to_numpy() == m)[0]) + 1 for m in args.mcs]
-        jobs = [(args.config, tr, args.outdir, args.nframes, args.margin, args.ms_min_jump, "", args.fade, args.dbz_min) for tr in tracks]
+        jobs = [(args.config, tr, args.outdir, args.nframes, args.margin, args.ms_min_jump, "", args.fade, args.dbz_min, args.track_center) for tr in tracks]
     # Loop over the tracks (in parallel with --workers)
     with ProcessPoolExecutor(max_workers=args.workers) as pool:
         for result in pool.map(plot_one, jobs):

@@ -85,7 +85,12 @@ if __name__ == '__main__':
         else:
             mapfeature_driver(config, trackstats_filebase=finalstats_filebase)
 
-    # Step 7 - Optional: write dense netCDF from row tables (stats_format: rows, run_dense_netcdf: True)
+    # Step 7 - Optional: movement speed (run_speed) and smooth trajectories (run_trajectory), added to the statistics of the pixel files
+    if config.get('run_speed', False) or config.get('run_trajectory', False):
+        from pyflextrkr.motion_steps import motion_steps
+        motion_steps(config, client if config['run_parallel'] else None, statistics=finalstats_filebase)
+
+    # Step 8 - Optional: write dense netCDF from row tables (stats_format: rows, run_dense_netcdf: True)
     if stats_format == "rows" and config.get("run_dense_netcdf", False):
         from pyflextrkr.rowstats import write_dense_netcdf_of_run
         # The linked statistics when the merge/split step is on, else (or if they are missing) the track statistics

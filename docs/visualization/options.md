@@ -27,6 +27,7 @@ family page), so that a command without these options makes the same figure as t
 | `-p`, `--parallel` | `0` | flag to run in parallel (0:serial, 1:parallel) |
 | `--workers` | `4` | Number of Dask workers for parallel processing (default: 4; the generic and cartesian maps: nprocesses of the config) |
 | `--trackstats_file` | — | track stats file name (default: the final stats file of the config) |
+| `--track_center` | `auto` | positions of the tracks: `auto`: the smooth [trajectory](../trajectory.md#plot-the-trajectories) if the stats file has it, else the smoothed centers, else the mean centers; `ccs` or `pf` (MCS), `feature` (cells and generic features): this trajectory; `smooth`: the smoothed centers; `mean`: the mean centers |
 | `--pixel_path` | — | Pixel-level tracknumber mask files directory (default: from the config) |
 | `--time_format` | — | Pixel-level file datetime format |
 | `--track_lookback_days` | — | tracks that were initiated up to this many days before --start are drawn too (default: as the original script of the family: 4 days for MCS and generic maps, 30 for x/y maps, 0 for cell maps) |
@@ -162,6 +163,7 @@ projected shape for the other projections. If the panel that the layout gives to
 is centered in its panel and **the colorbars follow the map**: they are as long as the map is wide (colorbars below) or high (colorbars at the right) and
 at the same distance from it. Without `--figsize` the figure size is computed from the shape of the map (`--extent`, or the domain of the data) and the
 layout of the panels (`--figsize_x` sets the width, 10 inches by default), so the map fills its panel.
+The MCS maps have `--tight_margins 1` for less white space around the maps (not with `--figsize`). For the other maps, choose a `--figsize` that fits the map.
 `--map_aspect auto` is the look of the old scripts: the map is stretched to fill its panel, and the figure size of the old formula is used for a
 PlateCarree map without `--figsize` (the stubs of `Analysis/` use it). A map of South America in a 10 x 8 inch figure looks squeezed with `auto`.
 The MCS maps also keep the text of the colorbars inside the figure and have options for how thin the colorbars are ([mcs_maps.md](mcs_maps.md#colorbars)).
@@ -203,8 +205,8 @@ All defaults are the looks of the old scripts. The options below change one elem
 `alpha` options are independent: `--track_alpha` makes the path (and the symbol) transparent, `--track_text_alpha` the number, `--track_halo_alpha` the halo.
 
 ```bash
-# the four panels of the figure below: the Sahel on 22 August 2025 at 20:30 UTC (the global V3 tracking, config/config_imerg_global_mcs_v3_2025.yml)
-BASE="-s 2025-08-22T20 -e 2025-08-22T21 -c config/config_imerg_global_mcs_v3_2025.yml --panels 1 --extent -20 60 0 30 --subset 1 --draw_border 1
+# the four panels of the figure below: the Sahel on 22 August 2025 at 20:30 UTC, after bash demos/demo_mcs_imergv7_sahel.sh with speed_ccs: True in its config
+BASE="-s 2025-08-22T20 -e 2025-08-22T21 -c config/config_mcs_demo.yml --panels 1 --extent -20 60 0 30 --subset 1 --draw_border 1
       --figsize_x 9 --dpi 80 --fontsize 11 --land_linewidth 1 --track_lookback_days 3"
 python visualization/plot_mcs_tracks.py $BASE --output a/                                                                    # (a) default
 python visualization/plot_mcs_tracks.py $BASE --output b/ --track_halo_color white --track_halo_width 1.5                    # (b) white halo
@@ -214,8 +216,7 @@ python visualization/plot_mcs_tracks.py $BASE --output d/ --track_color red --tr
     --track_marker '*' --track_marker_size 12 --track_text_color blue                                                        # (d) red dashed path, star, blue numbers
 ```
 
-The frame was picked from the hourly frames of 18-31 August 2025 (two weeks of 168 frames each, `-p 1 --workers 32`: 30 seconds for a week): the MCSs of
-the Sahel mostly move westward and live for a day or more, so their paths are long and do not turn back. Track 23730, the long path across the middle of the
-map, has traveled about 3400 km (the length of its path) towards the west.
+The paths are smooth [trajectories](../trajectory.md). The MCSs of the Sahel mostly move westward. Tracks 1 and 3, the two long paths, have traveled
+about 1200 km in the first 20 hours of the sample data.
 
-![track style options](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/track_style_options.png)
+![track style options](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/track_style_options_trajectory.png)

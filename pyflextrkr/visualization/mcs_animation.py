@@ -55,7 +55,8 @@ DEFAULTS = dict(
     track_color=None, track_lw=None, track_ls=None, track_alpha=None, track_marker=None, track_marker_size=None,
     track_text_size=None, track_text_color=None, track_text_alpha=None,
     track_halo_color=None, track_halo_width=None, track_halo_alpha=None, track_halo_text_only=None,
-    track_smooth=None,                                    # False: the track center as it is, not smoothed
+    track_smooth=None,                                    # False: without a trajectory in the file, the mean center and not the smoothed one
+    track_center=None,                                    # None ('auto'): the smooth trajectory if the file has it; or 'ccs', 'pf', 'smooth', 'mean'
     show_legend=None, legend_loc=None,
     # Isolated deep convection of an MCS-IDC run (track_idc: True in the config file): drawn or not, outline (width in pixels), path
     show_idc=None, idc_perim_width=None, idc_perim_color=None, idc_perim_alpha=None,
@@ -227,6 +228,7 @@ def plot_options(p):
         track_halo_alpha=p['track_halo_alpha'],
         track_halo_text_only=p['track_halo_text_only'],
         track_smooth=p['track_smooth'],
+        track_center=p['track_center'],
         show_legend=p['show_legend'], legend_loc=p['legend_loc'],
         show_idc=p['show_idc'], idc_perim_width=p['idc_perim_width'], idc_perim_color=p['idc_perim_color'],
         idc_perim_alpha=p['idc_perim_alpha'], idc_track_color=p['idc_track_color'], idc_track_lw=p['idc_track_lw'],

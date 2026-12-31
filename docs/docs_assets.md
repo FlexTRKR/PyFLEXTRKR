@@ -30,7 +30,8 @@ This page says what that means, and how to add, replace and remove a file. The c
 ## 2. What is in it
 
 43 files with unique names, all in one flat list: the images of the README, UserGuide and AnalysisGallery that used to be on the NERSC portal (cover image, workflow GIFs, the TGW_MCS and saag galleries), the figures and animations of
-`docs/visualization/` and `visualization/README.md`, and the animations of the README (`mcs_global_imerg_2days.gif`, `mcs_sahel_2days.gif`, ...). Which markdown file uses which image:
+`docs/visualization/` and `visualization/README.md`, and the animations of the README (`mcs_global_imerg_2days.gif`, `mcs_sahel_2days.gif`, ...). Files with the name `*_trajectory.*` (December 2026) are drawn with the [smooth trajectories](trajectory.md); the file of the same name
+without `_trajectory` is the older version with the centers of the features, which older versions of the documentation still show. Which markdown file uses which image:
 `grep -rn "docs-assets/<file name>" --include=*.md .`
 
 ## 3. The commands

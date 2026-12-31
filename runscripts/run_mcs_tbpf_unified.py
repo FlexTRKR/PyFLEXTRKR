@@ -23,7 +23,8 @@ added to the paths is clouddata_subdir_format (e.g. '%Y') and a root_path per ye
 
 Steps, each with its run_<step> flag: [preprocess] [remap] (the model output remapped to the grid of the tracking with ncremap,
 pyflextrkr/remap_driver.py) idfeature, tracksingle, gettracks, trackstats, identifymcs, matchpf, robustmcs, mapfeature,
-speed, and the optional [dense_netcdf] (the dense netCDF file of the final statistics, from the row tables of stats_format: rows; on by default in
+speed, and the optional [trajectory] (smooth trajectories that stay close to the masks, added to the final statistics, pyflextrkr/trajectory.py),
+[dense_netcdf] (the dense netCDF file of the final statistics, from the row tables of stats_format: rows; on by default in
 the run that does the speed step, pyflextrkr/dense_netcdf_driver.py), [rainmap] (monthly maps of the total and the MCS precipitation), [monthly_stats] (monthly maps
 of the precipitation and the track statistics of the MCS and the IDC, pyflextrkr/monthly_stats_driver.py), [trackpcp]
 (precipitation accumulated at every pixel of every MCS), [remap_healpix], [regrid_mask]. Every step runs through run_step (pyflextrkr/step_outputs.py): its wall time is logged (with
@@ -200,7 +201,7 @@ def build_steps(config):
 
     Returns:
         steps: list of tuples
-            (step name, function, keyword arguments of the function) for idfeature ... speed and the optional steps dense_netcdf, rainmap,
+            (step name, function, keyword arguments of the function) for idfeature ... speed and the optional steps trajectory, dense_netcdf, rainmap,
             trackpcp, remap_healpix and regrid_mask. Whether a step runs is decided by its run_<step> flag in run_step.
     """
     definition = config.get("robustmcs_definition")
@@ -228,7 +229,11 @@ def build_steps(config):
         ("speed", speed_step, {}),
     ]
     # The optional steps are imported only when their flag is on, so that a run without them is unchanged (and needs nothing of them)
-    # The dense file of the final statistics follows the speed step, the last one that changes them (the row tables: stats_format dense has it)
+    # The smooth trajectories use the movement of the speed step and are added to the final statistics
+    if config.get("run_trajectory", False):
+        from pyflextrkr.trajectory import trajectory_driver
+        steps.append(("trajectory", trajectory_driver, {}))
+    # The dense file of the final statistics follows the last step that changes them (the row tables: stats_format dense has it)
     if config.get("run_dense_netcdf", False):
         from pyflextrkr.dense_netcdf_driver import dense_netcdf_driver
         steps.append(("dense_netcdf", dense_netcdf_driver, {}))

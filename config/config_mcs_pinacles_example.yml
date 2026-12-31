@@ -12,6 +12,7 @@ run_matchpf : True
 run_robustmcs : True
 run_mapfeature : True
 run_speed : True
+run_trajectory: False   # off: the step needs longitudes and latitudes in degrees
 run_regrid_mask: False
 
 # Parallel processing set up

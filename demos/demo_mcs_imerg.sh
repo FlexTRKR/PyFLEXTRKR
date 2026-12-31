@@ -63,7 +63,7 @@ echo 'Making quicklook plots ...'
 quicklook_dir=${dir_demo}'/quicklooks_trackpaths/'
 # The options of ../visualization/examples/make_mcs_animation_imerg_1panel.py: Tb + precipitation on one panel
 python ../visualization/plot_mcs_tracks.py -s '2019-01-25T00' -e '2019-01-27T00' \
-    -c ${config_demo} --product tbpf --panels 1 --figsize_x 8 --dpi 100 --cbar_thickness 0.02 --cbar_spacing 0.1 \
+    -c ${config_demo} --product tbpf --panels 1 --figsize_x 8 --tight_margins 1 --dpi 100 --cbar_thickness 0.02 --cbar_spacing 0.1 \
     --figbasename mcs_tbpf_ -p 1 --output ${quicklook_dir}
 echo 'View quicklook plots here: '${quicklook_dir}
 

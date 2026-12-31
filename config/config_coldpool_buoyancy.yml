@@ -13,6 +13,9 @@ run_trackstats: True
 run_mergesplit: True
 # Map tracking to pixel files
 run_mapfeature: True
+# Movement speed of the features
+run_speed: False   # off: not tested for cold pools (there is no sample data)
+run_trajectory: False   # off: the step needs longitudes and latitudes in degrees
 
 # Start/end date and time
 startdate: '20000130.0000'

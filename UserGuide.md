@@ -174,6 +174,7 @@ Start from the example in [`config/`](config) that is closest to your data. The 
 | run_robustmcs   | Step 7: Identify robust MCS based on PF characteristics |
 | run_mapfeature  | Step 8: Map tracked MCS numbers to native pixel files |
 | run_speed       | Step 9: Calculate MCS movement statistics |
+| run_trajectory  | Step 10: Calculate [smooth trajectories](docs/trajectory.md) that stay close to the masks (needs longitudes and latitudes) |
 
 **Optional steps of the unified MCS script:**
 
@@ -379,7 +380,7 @@ In parallel processing, the track numbers belonging to the same time are first r
 # 3. MCS Tracking Algorithm
 
 ---
-Tracking of MCS consists of a total of nine steps. The first four steps are the same as that shown in **Figure 1**, and the additional 5 steps are shown in **Figure 2**. Tracking is performed primarily on infrared brightness temperature (Tb) defined cold cloud systems (CCSs, which include cold cloud cores and cold anvils), with optional information provided by precipitation data to improve the identification of robust MCSs.
+Tracking of MCS consists of a total of ten steps. The first four steps are the same as that shown in **Figure 1**, and the next 5 steps are shown in **Figure 2**. The last step calculates smooth trajectories. Tracking is performed primarily on infrared brightness temperature (Tb) defined cold cloud systems (CCSs, which include cold cloud cores and cold anvils), with optional information provided by precipitation data to improve the identification of robust MCSs.
 
 Since the first 4 steps are the same as tracking any features, the additional steps 5-9 specifically designed for MCSs are explained below:
 
@@ -416,7 +417,11 @@ Calculate robust MCS movement statistics such as movement speed, direction, and 
 
 **Output:** `stats_path_name/mcs_tracks_final_startdate_enddate.nc`
 
+## Step 10. Calculate smooth trajectories (parallel)
 
+Add positions that move smoothly and stay close to the cloud and precipitation masks to the MCS track statistics file ([Smooth trajectories](docs/trajectory.md)). This step is not in **Figure 2**.
+
+**Output:** `stats_path_name/mcs_tracks_final_startdate_enddate.nc`
 
 ![](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/PyFLEXTRKR_workflow_illustration_combine2.gif)
 **Figure 2.** PyFLEXTRKR MCS tracking workflow. The first four steps are the same as in Figure 1. Panel (c) shows the `feng21` definition of a robust MCS; `mcsmip` and `radar` use other criteria.

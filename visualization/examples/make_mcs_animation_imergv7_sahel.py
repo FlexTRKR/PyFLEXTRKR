@@ -20,7 +20,7 @@ The same frames with plot_mcs_tracks.py alone (these are the options of the demo
     python ../plot_mcs_tracks.py -s 2025-08-22T00 -e 2025-08-24T00 -c ../../config/config_mcs_demo.yml \
         --product tbpf --panels 2 --layout top_bottom --title_prefix "GPM Tb+IMERGv07" --draw_border 1 \
         --track_halo_color white --track_halo_alpha 0.7 --track_text_alpha 0.7 --show_pfdiam 1 --map_resolution 50m \
-        --figsize_x 10 --dpi 100 --fontsize 12 --figbasename mcs_tbpf_ --output /path/of/the/demo/quicklooks_trackpaths/
+        --figsize_x 10 --tight_margins 1 --dpi 100 --fontsize 12 --figbasename mcs_tbpf_ --output /path/of/the/demo/quicklooks_trackpaths/
 
 The mp4 and the GIF of PNG files that are already plotted, with ffmpeg alone (explained in make_mcs_animation.py):
     ffmpeg -framerate 2 -pattern_type glob -i '/path/of/the/demo/quicklooks_trackpaths/mcs_tbpf_*.png' \
@@ -45,6 +45,7 @@ parallel_mode = 1
 n_workers = 16
 # Figure: 10 inches wide, 100 dpi (1000 pixels); the height follows the shape of the map
 figsize_x = 10
+tight_margins = True    # little white space around the maps
 dpi = 100
 fontsize = 12
 title_prefix = 'GPM Tb+IMERGv07'   # the title is "GPM Tb+IMERGv07 | 2025-08-22 12:30:00 UTC"

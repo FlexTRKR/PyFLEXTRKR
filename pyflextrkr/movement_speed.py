@@ -20,6 +20,8 @@ def movement_speed(
         trackstats_outfilebase=None,
         pixelpath_basename=None,
         pixeltracking_filebase=None,
+        in_place=False,
+        sets=None,
 ):
     """
     Calculate movement speed using pixel level tracked feature.
@@ -39,6 +41,10 @@ def movement_speed(
         pixeltracking_filebase=None, default=None
             Pixel-level file basename.
             If None, defaults to config["pixeltracking_filebase"].
+        in_place: bool, default=False
+            True: the variables are added to the input file (trackstats_outfilebase is the same as trackstats_filebase).
+        sets: list of strings, default=None
+            Prefixes of the movements to calculate ("" and "ccs_"); None: all of movement_sets(config).
 
     Returns:
         statistics_outfile: string
@@ -110,49 +116,57 @@ def movement_speed(
     filepairs = list(zip(filelist[0:-lag], filelist[lag::]))
 
 
-    results = []
-    # Serial
-    if run_parallel == 0:
-        for ifile in range(len(filepairs)):
-            result = movement_of_feature_fft(
-                filepairs[ifile], ntracks,
-                config, sparse=True,
-            )
-            results.append(result)
-        final_result = results
-    # Parallel
-    elif run_parallel >= 1:
-        from dask.distributed import wait       # only the parallel mode needs the `distributed` package (the CI environment has none)
-        for ifile in range(len(filepairs)):
-            result = dask.delayed(movement_of_feature_fft)(
-                filepairs[ifile], ntracks,
-                config, sparse=True,
-            )
-            results.append(result)
-        final_result = dask.compute(*results)
-        wait(final_result)
-    else:
-        sys.exit('Valid parallelization flag not provided')
+    # Movement of every set (the default field, and the cloud shield with speed_ccs) of the measured tracks of every file pair
+    new_variables, new_attrs = {}, {}
+    for prefix, set_config in movement_sets(config, sets):
+        results = []
+        # Serial
+        if run_parallel == 0:
+            for ifile in range(len(filepairs)):
+                results.append(movement_of_feature_fft(filepairs[ifile], ntracks, set_config, sparse=True))
+            final_result = results
+        # Parallel
+        elif run_parallel >= 1:
+            from dask.distributed import wait       # only the parallel mode needs the `distributed` package (the CI environment has none)
+            for ifile in range(len(filepairs)):
+                results.append(dask.delayed(movement_of_feature_fft)(filepairs[ifile], ntracks, set_config, sparse=True))
+            final_result = dask.compute(*results)
+            wait(final_result)
+        else:
+            sys.exit('Valid parallelization flag not provided')
 
-    # Feature pairs without a measurable movement (NaN lag): counted, recorded in the output, the step stops above the limit
-    n_pairs_measured, n_pairs_nan = count_unmeasurable_pairs(final_result, config)
+        # Feature pairs without a measurable movement (NaN lag): counted, recorded in the output, the step stops above the limit
+        n_pairs_measured, n_pairs_nan = count_unmeasurable_pairs(final_result, config)
 
-    # Movement of the measured tracks of every file pair -> [tracks, times] arrays aligned to the track times.
-    # (Only the few hundred tracks that are measured in a pair are kept, never an array over all pairs and tracks.)
-    tracks_movement = align_movement_to_tracks(final_result, stats_start_basetime, ntimes, lag)
+        # Movement of the measured tracks of every file pair -> [tracks, times] arrays aligned to the track times.
+        # (Only the few hundred tracks that are measured in a pair are kept, never an array over all pairs and tracks.)
+        tracks_movement = align_movement_to_tracks(final_result, stats_start_basetime, ntimes, lag)
 
-    # Put the movement variables in an Xarray Dataset
-    # consistent with track statistics
-    ds_vars = define_movement_dataset(tracks_movement, lag, times_coord, times_dimname, tracks_coord, tracks_dimname)
-    ds_vars.attrs.update(movement_global_attrs(config))
-
-    # Run filter to interpolate over high movement speeds
-    ds_vars_filt = filter_interp_speed(ds_vars, config)
+        # Put the movement variables in an Xarray Dataset consistent with track statistics, interpolate over high movement speeds
+        ds_set = define_movement_dataset(tracks_movement, lag, times_coord, times_dimname, tracks_coord, tracks_dimname)
+        ds_set = filter_interp_speed(ds_set, config)
+        # Components of the speed, after the filter
+        u, v = speed_components(ds_set["movement_speed"].values, ds_set["movement_theta"].values)
+        for name, values in (("movement_u", u), ("movement_v", v)):
+            ds_set[name] = ((tracks_dimname, times_dimname), values, movement_component_attrs()[name])
+        new_variables.update({prefix + name: set_attrs(ds_set[name], prefix) for name in ds_set.data_vars})
+        new_attrs.update({f"{prefix}speed_pairs_measured": n_pairs_measured, f"{prefix}speed_pairs_without_movement": n_pairs_nan})
+    ds_vars_filt = xr.Dataset(new_variables)
+    ds_vars_filt.attrs.update(movement_global_attrs(config))
 
     ###########################################################################
     # Write statistics to netcdf file: a copy of the input statistics file with the movement variables added.
     # (Merging the movement variables with the opened input and writing the result would read every variable of the
     # input into memory: 180 GB for a month of 240,000 tracks.)
+    if in_place:
+        # Add the variables to the input file (its times beyond the end of a track have no movement)
+        from pyflextrkr.motion_steps import add_variables
+        with Dataset(statistics_file) as ds:
+            inside = np.arange(ntimes)[None, :] < np.ma.filled(ds["track_duration"][:], 0).astype(np.int64)[:, None]
+        add_variables(statistics_file, {name: (var.values[inside], var.attrs) for name, var in ds_vars_filt.data_vars.items()},
+                      {**ds_vars_filt.attrs, **new_attrs, "max_speed_thresh": max_speed_thresh}, tracks_dimname, times_dimname)
+        logger.info(f"{statistics_file}")
+        return statistics_file
     if statistics_file == statistics_outfile:
         logger.critical(f"The input and output statistics files are the same ({statistics_file}). Tracking will now exit.")
         sys.exit()
@@ -165,20 +179,91 @@ def movement_speed(
     # Update global attributes
     ds_vars_filt.attrs["Created_on"] = time.ctime(time.time())
     ds_vars_filt.attrs["max_speed_thresh"] = max_speed_thresh
-    ds_vars_filt.attrs["speed_pairs_measured"] = n_pairs_measured
-    ds_vars_filt.attrs["speed_pairs_without_movement"] = n_pairs_nan
+    ds_vars_filt.attrs.update(new_attrs)
 
     # Set encoding/compression for the new variables
     comp = dict(zlib=True)
     encoding = {var: comp for var in ds_vars_filt.data_vars}
 
     # Append to the copy (the dimensions and their coordinates are in the file already)
-    ds_vars_filt.drop_vars([tracks_dimname, times_dimname]).to_netcdf(
+    ds_vars_filt.drop_vars([tracks_dimname, times_dimname], errors="ignore").to_netcdf(
         path=statistics_outfile, mode="a", format="NETCDF4", encoding=encoding)
     logger.info(f"{statistics_outfile}")
 
     return statistics_outfile
 
+
+
+def movement_sets(config, prefixes=None):
+    """
+    The movements that the step calculates: that of track_field_for_speed, and with speed_ccs: True a second one of the cloud shield. In wind
+    shear the rain and the anvil move differently, so each has its own.
+
+    Args:
+        config: dictionary
+            Config parameters. speed_ccs (default False); ccs_track_number_for_speed (cloudtracknumber), ccs_field_for_speed (tb): mask and
+            field of the cloud shield; cloudtb_cloud (261 K): the correlation uses cloudtb_cloud - Tb, which is largest at the coldest tops.
+        prefixes: list of strings, default=None
+            Only these ("" and "ccs_"); None: all.
+
+    Returns:
+        sets: list of tuples (prefix of the variable names, config for movement_of_feature_fft)
+    """
+    sets = [("", config)]
+    if config.get("speed_ccs", False):
+        sets.append(("ccs_", dict(config, track_number_for_speed=config.get("ccs_track_number_for_speed", "cloudtracknumber"),
+                                  track_field_for_speed=config.get("ccs_field_for_speed", "tb"),
+                                  speed_field_maximum=float(config.get("cloudtb_cloud", 261.0)))))
+    return [s for s in sets if prefixes is None or s[0] in prefixes]
+
+
+def speed_components(speed, theta):
+    """
+    Components of the movement speed.
+
+    Args:
+        speed: np.array
+            Movement speed [m/s].
+        theta: np.array
+            Direction [degrees], 0: northward, 90: eastward; NaN without movement.
+
+    Returns:
+        u, v: np.array(float32)
+            Eastward and northward speed [m/s]; 0 for a speed of 0.
+    """
+    angle = np.radians(np.where(speed == 0, 0.0, theta))
+    return (speed * np.sin(angle)).astype(np.float32), (speed * np.cos(angle)).astype(np.float32)
+
+
+def movement_component_attrs():
+    """
+    Attributes of movement_u and movement_v.
+
+    Returns:
+        attrs: dictionary
+            {variable name: attributes}.
+    """
+    return {"movement_u": {"long_name": "East-West component of movement speed", "units": "m/s", "_FillValue": np.nan},
+            "movement_v": {"long_name": "North-South component of movement speed", "units": "m/s", "_FillValue": np.nan}}
+
+
+def set_attrs(variable, prefix):
+    """
+    The variable with the name of the cloud shield in its long_name, for the set with the prefix ccs_.
+
+    Args:
+        variable: xr.DataArray or dictionary of attributes
+        prefix: string
+            Prefix of the set.
+
+    Returns:
+        variable: the same type, unchanged for the prefix "".
+    """
+    if not prefix:
+        return variable
+    attrs = dict(variable if isinstance(variable, dict) else variable.attrs)
+    attrs["long_name"] += " of the cold cloud shield"
+    return attrs if isinstance(variable, dict) else variable.assign_attrs(attrs)
 
 
 def movement_of_feature_fft(
@@ -265,6 +350,9 @@ def movement_of_feature_fft(
     tracknumber_2 = dset2.variables[tracknumber][:].squeeze()
     field_1 = dset1.variables[track_field][:].squeeze()
     field_2 = dset2.variables[track_field][:].squeeze()
+    # Brightness temperature: how much colder than the maximum, so that the coldest tops weigh most (missing values: NaN, replaced below)
+    if config.get("speed_field_maximum") is not None:
+        field_1, field_2 = (np.maximum(config["speed_field_maximum"] - np.ma.filled(f.astype(np.float64), np.nan), 0.0) for f in (field_1, field_2))
     # Get dimensions of data
     ydim, xdim = np.shape(field_1)
     if lat2d is not None and lat2d.shape != (ydim, xdim):

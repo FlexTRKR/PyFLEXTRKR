@@ -47,7 +47,7 @@ draw_border = True
 draw_state = True
 state_color = "gray"
 state_linewidth = 0.5
-# MCS: outline of 2 pixels, unsmoothed track center, numbers with a white halo, no PF circles
+# MCS: outline of 2 pixels, smooth trajectories (without them in the file: the mean centers), numbers with a white halo, no PF circles
 perim_width = 6
 track_smooth = False
 track_marker_size = 8
