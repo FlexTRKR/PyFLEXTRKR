@@ -157,10 +157,10 @@ def tb_trackstats_file(final_file, tb_file, track_center=None):
     if not (stats_exists(final_file) and stats_exists(tb_file)):
         return tb_file
     # The trajectories, and the start and duration of every track in the two files
-    keys = ['start_basetime', 'track_duration']
-    final, tb = (load_trackstats(f, variables=['ccs_lon_track'], decode_times=False, fragments=False, track_variables=keys)
-                 for f in (final_file, tb_file))
-    same = all(np.array_equal(final[k].values, tb[k].values, equal_nan=True) for k in keys)
+    final, tb = (load_trackstats(f, variables=['base_time', 'ccs_lon_track'], decode_times=False, fragments=False,
+                                 track_variables=['track_duration']) for f in (final_file, tb_file))
+    same = (np.array_equal(final['track_duration'].values, tb['track_duration'].values)
+            and np.array_equal(final['base_time'].values[:, 0], tb['base_time'].values[:, 0], equal_nan=True))
     return final_file if same and 'ccs_lon_track' in final.variables else tb_file
 
 #-----------------------------------------------------------------------
