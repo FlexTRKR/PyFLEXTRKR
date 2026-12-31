@@ -420,6 +420,7 @@ def trajectory_driver(config, trackstats_filebase=None):
         sys.exit(1)
     varnames = sorted(set(masks.values()))
     batches = [files[i:i + FILES_PER_TASK] for i in range(0, len(files), FILES_PER_TASK)]
+    seconds = [time.time()]                     # start of reading the masks, of the fits, of writing, and the end
     if config["run_parallel"] > 0:
         import dask
     if config["run_parallel"] == 0:
@@ -452,6 +453,7 @@ def trajectory_driver(config, trackstats_filebase=None):
                     end_sigma=config.get("trajectory_end_sigma", 0.35))
 
     # Trajectory of every track and mask
+    seconds.append(time.time())
     new = {}
     for name, (lat, lon, area) in centers.items():
         prefix, move_x, move_y = movement[name] or ("", None, None)
@@ -476,8 +478,12 @@ def trajectory_driver(config, trackstats_filebase=None):
                     else f"{name}: no time has a mask")
 
     # Add them to the statistics file
+    seconds.append(time.time())
     add_variables(path, new, {"trajectory_created_on": time.ctime(time.time())}, config.get("tracks_dimname", "tracks"), config["times_dimname"] if not rows else "times")
+    seconds.append(time.time())
     logger.info(path)
+    logger.info("Time: mask centers of {:,} files {:.0f} s, fits of {:,} tracks {:.0f} s, writing {:.0f} s".format(
+        len(files), seconds[1] - seconds[0], ntracks, seconds[2] - seconds[1], seconds[3] - seconds[2]))
     return path
 
 

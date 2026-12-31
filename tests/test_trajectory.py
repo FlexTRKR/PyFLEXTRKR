@@ -10,7 +10,8 @@ import numpy as np
 import pytest
 from netCDF4 import Dataset
 
-from pyflextrkr.motion_steps import copy_variables, motion_steps, statistics_variables
+import pyflextrkr.motion_steps as motion_module
+from pyflextrkr.motion_steps import add_variables, copy_variables, motion_steps, restore_interrupted, statistics_variables
 from pyflextrkr.movement_speed import movement_speed
 from pyflextrkr.rowstats import dense_to_rows, read_tables, write_rows
 from pyflextrkr.step_outputs import check_step_outputs
@@ -266,3 +267,35 @@ def test_the_command_for_a_finished_run(pixel_dir, monkeypatch):
         ds["base_time"][:] = ds["base_time"][:] + 1000
     with pytest.raises(ValueError):
         copy_variables(stem + ".rows", stem + ".nc", output_names("pf"))
+
+
+@pytest.mark.parametrize("stats_format", ["dense", "rows"])
+def test_an_interrupted_write_leaves_the_statistics_as_they_were(pixel_dir, monkeypatch, stats_format):
+    config = step_config(pixel_dir, f"interrupted_{stats_format}")
+    path = movement_speed(config)
+    if stats_format == "rows":
+        write_rows(dense_to_rows(path), path[:-3] + ".rows")
+        path = path[:-3] + ".rows"
+    read = lambda: (read_tables(path) if stats_format == "rows" else dense_to_rows(path)).entries
+    before, n = read(), len(read()["base_time"])
+    same = lambda now: set(now) == set(before) and all(np.array_equal(now[k], before[k], equal_nan=now[k].dtype.kind == "f") for k in before)
+    # The writing stops: the second variable has the wrong length; then the changed copy is not complete
+    with pytest.raises(Exception):
+        add_variables(path, {"new_a": (np.zeros(n), {}), "new_b": (np.zeros(n + 1), {})})
+    assert same(read())
+    with monkeypatch.context() as m:
+        real = motion_module.statistics_variables
+        m.setattr(motion_module, "statistics_variables", lambda p: real(p) - ({"new_a"} if p.endswith("_tmp") else set()))
+        with pytest.raises(OSError):
+            add_variables(path, {"new_a": (np.zeros(n), {})})
+    assert same(read())
+    # An interruption between the two renames of the folder: the next step puts the tables back
+    if stats_format == "rows":
+        os.rename(path, path + ".adding_old")
+        restore_interrupted(path)
+        assert same(read())
+    # The next run works, and leaves no temporary files; the other variables are the same
+    add_variables(path, {"new_a": (np.ones(n), {"units": "1"})})
+    after = read()
+    assert (after.pop("new_a") == 1).all() and same(after)
+    assert not [f for f in os.listdir(config["stats_outpath"]) if "adding" in f]

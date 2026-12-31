@@ -25,9 +25,9 @@ extensions = [
 ]
 
 # ---- Markdown pages: written for GitHub, so read them the same way ----
-myst_enable_extensions = ['attrs_inline']
+myst_enable_extensions = ['attrs_inline', 'dollarmath']     # dollarmath: $...$ in the text
 myst_heading_anchors = 5
-myst_fence_as_directive = ['mermaid']
+myst_fence_as_directive = ['mermaid', 'math']               # ```math blocks, as on GitHub
 # GitHub accepts headings that skip a level; and code blocks of a language that Pygments does not know are shown as plain text
 suppress_warnings = ['myst.header', 'misc.highlighting_failure']
 

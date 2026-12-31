@@ -93,6 +93,9 @@ def motion_config(config, statistics=None, pixeltracking_outpath=None):
         # The field that the features were identified in: reflectivity of the cells, the variable of the generic features
         config.setdefault("track_field_for_speed", config.get("ref_varname", "dbz_comp") if config.get("feature_type") == "radar_cells"
                           else config.get("field_varname"))
+    from pyflextrkr.trajectory import statistics_filebase
+    if {"stats_outpath", "startdate", "enddate"} <= set(config):
+        restore_interrupted(f"{config['stats_outpath']}{statistics_filebase(config)}{config['startdate']}_{config['enddate']}.rows")
     return config
 
 
@@ -108,7 +111,7 @@ def statistics_variables(path):
         names: set of strings
             The [tracks, times] variables (all the variables of a dense file).
     """
-    if path.endswith(".rows"):
+    if os.path.isdir(path):                     # a .rows folder, also under its temporary name
         from pyflextrkr.rowstats import RowStats
         return set(RowStats.open(path).meta["vars_2d"])
     with Dataset(path) as ds:
@@ -129,23 +132,28 @@ def add_variables(path, variables, global_attrs=None, tracks_dimname="tracks", t
         tracks_dimname, times_dimname: string
             Names of the dimensions of a dense file.
     """
-    temporary = path + ".adding_tmp"
+    temporary, old = path + ".adding_tmp", path + ".adding_old"
+    # An interrupted step: put the tables back if they were moved away, then delete its leftovers
+    if path.endswith(".rows"):
+        restore_interrupted(path)
+    for leftover in (temporary, old):
+        _remove(leftover)
     if path.endswith(".rows"):
         from pyflextrkr.rowstats import TableBuilder, read_tables, write_rows
         builder = TableBuilder.from_tables(read_tables(path))
         for name, (values, attrs) in variables.items():
             builder.add_entry_var(name, np.asarray(values, dtype=np.float32), attrs, fill=np.nan)
         builder.global_attrs.update(global_attrs or {})
-        shutil.rmtree(temporary, ignore_errors=True)
         write_rows(builder.build(), temporary)
-        # A folder cannot be replaced in one operation: the old one is renamed and deleted last
-        old = path + ".adding_old"
-        shutil.rmtree(old, ignore_errors=True)
+        _check_copy(path, temporary, variables)
+        # A folder cannot be replaced in one operation: the old one is renamed and deleted last. An interruption between the two renames
+        # leaves both complete folders, restore_interrupted puts the old one back
         os.rename(path, old)
         os.rename(temporary, path)
-        shutil.rmtree(old)
+        _remove(old)
         return
     shutil.copyfile(path, temporary)
+    shutil.copymode(path, temporary)
     with Dataset(temporary, "a") as ds:
         inside = _inside(ds, times_dimname)
         for name, (values, attrs) in variables.items():
@@ -155,7 +163,57 @@ def add_variables(path, variables, global_attrs=None, tracks_dimname="tracks", t
             dense[inside] = values
             out[:] = dense
         ds.setncatts(global_attrs or {})
+    _check_copy(path, temporary, variables)
     os.replace(temporary, path)
+
+
+def _remove(path):
+    """
+    Delete a file, a folder, or a link to one (not what it points to); nothing happens if it does not exist.
+
+    Args:
+        path: string
+    """
+    if os.path.isdir(path) and not os.path.islink(path):
+        shutil.rmtree(path)
+    elif os.path.lexists(path):
+        os.remove(path)
+
+
+def _check_copy(path, temporary, variables):
+    """
+    Stop before the statistics are replaced if the changed copy cannot be read, or lacks a variable or tracks (OSError; the file is unchanged).
+
+    Args:
+        path, temporary: string
+            Statistics file (dense netCDF file or .rows folder) and its changed copy.
+        variables: iterable of strings
+            Names of the new variables.
+    """
+    if path.endswith(".rows"):
+        import pyarrow.parquet as pq
+        shape = lambda p: {t: pq.read_metadata(os.path.join(p, f"{t}.parquet")).num_rows for t in ("tracks", "entries")}
+    else:
+        def shape(p):
+            with Dataset(p) as ds:
+                return {name: dim.size for name, dim in ds.dimensions.items()}
+    missing = (statistics_variables(path) | set(variables)) - statistics_variables(temporary)
+    if missing or shape(path) != shape(temporary):
+        raise OSError(f"{temporary} is not complete (missing: {sorted(missing)}): {path} was not changed")
+
+
+def restore_interrupted(path):
+    """
+    Put row tables back whose replacement was interrupted between its two renames (add_variables).
+
+    Args:
+        path: string
+            .rows folder.
+    """
+    old = path + ".adding_old"
+    if not os.path.lexists(path) and os.path.lexists(old):
+        logging.getLogger(__name__).warning(f"{path}: an earlier step was interrupted while it replaced the tables; the old ones are put back")
+        os.rename(old, path)
 
 
 def add_speed_components(path, config):

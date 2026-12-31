@@ -23,53 +23,163 @@ The script calculates a movement that the statistics do not have yet, and adds `
 
 Draw the new track center on the MCS maps with `--track_center ccs` (or `pf`) in `plot_mcs_tracks.py`, or `--set track_center=ccs` in the animation scripts.
 
-## Variables
+### Is it safe for existing files?
 
-Each mask gets five variables `[tracks, times]`. For MCS tracking the masks are `ccs` (`cloudtracknumber`, the cold cloud shield) and `pf` (`track_number_for_speed`: rain or reflectivity). Other feature types have one mask, `feature` (`tracknumber`).
+The steps never change a statistics file directly:
 
-| Variable | Meaning |
-| --- | --- |
-| `ccs_lat_mask`, `ccs_lon_mask` | Center of the final mask, merged and split clouds included |
-| `ccs_lat_track`, `ccs_lon_track` | Smooth trajectory |
-| `ccs_track_offset` | Distance between the two [km] |
+1. They calculate everything first. Nothing is written until then.
+2. They write a complete new copy next to the file, with the ending `.adding_tmp`.
+3. They check that the copy can be read, and that no variable, track, or time is missing.
+4. Only then the copy takes the place of the old file.
 
-`meanlat` is the center of the main cloud only, so it differs from `ccs_lat_mask` where other clouds were added to the track.
+If a step stops before 4, the old file is as it was, and the next run deletes the unfinished copy. The dense netCDF file is replaced in one operation. The `.rows` folder needs two renames: if the step stops exactly between them, the old folder is there as `.adding_old`, and the next run of the step puts it back.
 
-The speed step writes `movement_speed` [m/s], `movement_theta` (direction), `movement_u` and `movement_v` [m/s], and the distances `movement_distance`, `movement_distance_x`, and `movement_distance_y` [km per time step]. With `speed_ccs: True`, the same variables with the prefix `ccs_` are the movement of the cloud shield, and the others do not change. In wind shear, rain and anvil move differently: for the MCS of January and July 2020 (IMERG, 6896 tracks), the two differ by more than 20 km/h in 37 % of the tracks, and in 4 % they have opposite directions.
+A second run replaces the trajectory variables and keeps all the others. The disk needs space for one more copy while the step runs. There is no backup after a successful run, so keep one of an archived data set.
+
+## Example
+
+![Synthetic MCS: masks at some hours, centers of the masks, and smooth trajectories of cloud and rain](https://github.com/FlexTRKR/PyFLEXTRKR/releases/download/docs-assets/trajectory_synthetic.png)
+
+A synthetic MCS of 22 hours with a known path. The edges of its masks change every hour, and at some hours the masks are wrong as in real data: another cloud merges, or only a part of the cloud is found. The filled areas are the masks at some hours, from light (early) to dark (late). The centers of the masks (gray) jump, and the trajectories of the cloud (red) and of the rain (green) stay smooth. The dotted lines connect the two positions of the same hour. At the hours with a black circle, the trajectory is outside of the mask, because only a part of the cloud or of the rain was found.
+
+The path is known here, so the error can be measured. The mean distance from it is 58 km for the mask centers of the cloud and 30 km for its trajectory (rain: 30 km and 18 km). To make the figure again:
+
+```bash
+python tests/plot_trajectory_synthetic.py --outdir /path/to/output    # makes the data with tests/trajectory_synthetic.py
+```
 
 ## Method
 
-The trajectory of a track is a least-squares fit over all its times with three terms:
+The step looks for one position per time, $p_1 \dots p_n$, between the first and the last mask of a track. It uses three inputs for every time $k$:
 
-1. It stays close to the mask center. The uncertainty of the center is a fraction of the feature radius.
-2. Its steps follow the movement from the cross-correlation of the speed step: that of the mask itself (`ccs_movement_distance_x`, `ccs_movement_distance_y`) if there is one, otherwise `movement_distance_x` and `movement_distance_y`.
-3. Its velocity changes slowly.
+| Symbol | Meaning | Source |
+| --- | --- | --- |
+| $x_k$ | Center of the mask, east and north | Pixel files |
+| $r_k$ | Circular equivalent radius of the mask, $\sqrt{A_k / \pi}$ with the mask area $A_k$ | Pixel files |
+| $d_k$ | Movement from time $k$ to $k+1$ | Statistics: `ccs_movement_distance_x` and `_y`, or `movement_distance_x` and `_y` |
 
-The first two terms are robust: a jump of the mask or a wrong movement pulls with a limited force. Where the trajectory is farther from the mask center than `trajectory_max_offset` radii, the fit is repeated with a stronger pull until it is not. Times without a mask (no PF) or without a movement are bridged; nothing is extrapolated before the first or after the last mask. The pull to the mask center is stronger at the first and last 3 masks, because nothing beyond them pulls the fit outward.
+The trajectory is the $p$ that makes this sum smallest:
 
-The uncertainties are fractions of the scales of the track itself, so the same settings serve cells of a few km and waves of thousands of km:
+```math
+J(p) =
+\underbrace{\sum_{k=1}^{n} \Delta t \; \rho\!\left(\frac{\lVert p_k - x_k \rVert}{\sigma_{x,k}}\right)}_{\text{1. stay close to the mask}}
++ \underbrace{\sum_{k=1}^{n-1} \Delta t \; \rho\!\left(\frac{\lVert (p_{k+1} - p_k) - d_k \rVert}{\sigma_v \, \Delta t}\right)}_{\text{2. move like the cross-correlation}}
++ \underbrace{\sum_{k=2}^{n-1} \Delta t \left(\frac{\lVert p_{k+1} - 2 p_k + p_{k-1} \rVert}{\sigma_a \, \Delta t^2}\right)^{2}}_{\text{3. change the velocity slowly}}
+```
 
-- R: median radius of the mask (a circle with the same area).
-- V: typical speed, the median of the measured movement. Without a movement, it comes from the displacement of the mask center over a quarter of the track.
-- R / V: the time in which the feature moves by its radius, at least 3 time steps.
+$\Delta t$ is the time step of the data. The method has no fixed units: any unit of length and time gives the same trajectory. Term 1 is left out at times without a mask, and term 2 where there is no movement.
 
-The movement is optional: without it (`trajectory_use_movement: False`, or no speed step) the trajectory stays as close to the masks, but it is less smooth, and its steps follow the motion of the feature less closely.
+Term 3 uses only the unknown positions, not a variable of the statistics. The velocity of the trajectory between two times is $v_k = (p_{k+1} - p_k) / \Delta t$, and its change with time is the acceleration:
 
-The movement is not added up to a position, because the sum drifts: for the MCS of 2024 (MRMS) it was a median of 238 km away from the cloud center. The echo pattern does not move like the center of the mask, and the errors add up.
+```math
+a_k = \frac{v_k - v_{k-1}}{\Delta t} = \frac{p_{k+1} - 2 p_k + p_{k-1}}{\Delta t^2}
+```
+
+It is zero on a straight path with constant speed, and large where the trajectory turns or jumps.
+
+### Uncertainties
+
+Each $\sigma$ says how large a difference is normal. A smaller $\sigma$ makes its term stronger.
+
+```math
+\sigma_{x,k} = \max\left(s_x \, e_k \, r_k,\; L\right) \qquad
+\sigma_v = s_v \, V \qquad
+\sigma_a = \frac{s_a \, V}{T} \qquad
+T = \max\left(\frac{R}{V},\; 3 \, \Delta t\right)
+```
+
+| Symbol | Meaning | Setting (default) |
+| --- | --- | --- |
+| $s_x$ | Uncertainty of the mask center, as a fraction of $r_k$ | `trajectory_position_sigma` (0.35) |
+| $s_v$ | Uncertainty of the movement, as a fraction of $V$ | `trajectory_movement_sigma` (1.0) |
+| $s_a$ | Normal change of the velocity within the time $T$, as a fraction of $V$ | `trajectory_acceleration_sigma` (1.0) |
+| $R$ | Circular equivalent radius of the track: median of $r_k$ | |
+| $V$ | Typical speed of the track: median of $\lVert d_k \rVert / \Delta t$ | |
+| $T$ | Time in which the feature moves by its radius $R$, at least 3 time steps | |
+| $L$ | Length of a pixel | `pixel_radius` |
+| $e_k$ | Stronger pull at the ends: 0.35 at the first and last mask, rising to 1 within 3 time steps | `trajectory_end_sigma` (0.35) |
+
+With fewer than 3 measured movements, $V$ comes from the displacement of the mask center over a quarter of the track. $V$ is at least one pixel per time step.
+
+All the uncertainties are fractions of the size and the speed of the track itself, so the same settings serve small convective cells and planetary waves. The factors $\Delta t$ make the result independent of the time step, as long as the data resolve the changes of the track.
+
+### Jumps and wrong movements
+
+Terms 1 and 2 use the Huber function. A normal difference counts with its square, as in a least-squares fit. A difference of more than $c = 1.5$ uncertainties counts only linearly, so a jump of the mask or a wrong movement pulls with a limited force:
+
+```math
+\rho(u) = \begin{cases} u^2 & u \le c \\ 2 c u - c^2 & u > c \end{cases}
+```
+
+The sum is minimized by repeated weighted least-squares fits, each with the weights $\min(1, c/u)$ of the fit before, until no position changes by more than 1 % of a pixel (30 fits at most).
+
+### Largest distance from the mask
+
+The trajectory must stay within $m \, r_k$ of the mask center, where $m$ is `trajectory_max_offset` (1 radius). Where it is farther away, $\sigma_{x,k}$ is multiplied by 0.7 and the fit is repeated, until no time is left (with a tolerance of 2 %; after 60 repeats, the position is moved to the limit). A mask can be irregular, so a position within this distance can still be outside of the mask.
+
+### Why the step reads the masks
+
+The movement is in the statistics, but the mask centers $x_k$ and the radii $r_k$ are not:
+
+- `meanlat` and `meanlon` are the center of the main feature only. The final mask also includes the features that merged into the track or split from it. For example, for the MCS of 2024 (MRMS), the two centers are more than 10 km apart at 51 % of the times, and more than 50 km at 27 %.
+- For MCS, the PF positions in the statistics are those of the single largest PFs, not the center of all the rain of the track.
+
+The step saves the centers that it used (`<mask>_lat_mask`, `<mask>_lon_mask`).
+
+### Why the movement is not added up
+
+The sum of the movements drifts: for example, for the MCS of 2024 (MRMS) it was a median of 238 km away from the center of the cloud mask. The pattern inside the feature does not move like the center of the mask, and the errors add up. The movement is optional: without it (`trajectory_use_movement: False`, or no speed step) the trajectory stays as close to the masks, but it is less smooth, and its steps follow the motion of the feature less closely.
+
+### Positions between the times
+
+There are none: the trajectory has one position per time of the data. The plots connect them with straight lines. The lines look curved because term 3 lets the direction change only a little from one step to the next. For the MCS of 2024 (MRMS), the median change is 3 degrees for the trajectories of the cloud shield and 28 degrees for its mask centers.
 
 ## Settings
 
+All of these keys are optional, and the config files in `config/` do not list them. The defaults are in the code (`trajectory_driver` and `trajectory_masks` in [trajectory.py](../pyflextrkr/trajectory.py)). To change one, add it to the config file, for example:
+
+```yaml
+run_trajectory: True
+trajectory_max_offset: 1.5      # allow a larger distance from the mask center
+```
+
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `trajectory_masks` | see above | `{name: mask variable of the pixel files}` |
+| `trajectory_masks` | `ccs` and `pf` for MCS, otherwise `feature` | `{name: mask variable of the pixel files}` |
 | `trajectory_use_movement` | `True` | `False`: smooth the mask centers without the movement |
-| `trajectory_max_offset` | `1.0` | Largest distance from the mask center [feature radius]; `null`: no limit. Smaller: closer to the mask, less smooth |
-| `trajectory_position_sigma` | `0.35` | Uncertainty of the mask center [feature radius] |
-| `trajectory_movement_sigma` | `1.0` | Uncertainty of the movement [typical speed V] |
-| `trajectory_acceleration_sigma` | `1.0` | Normal change of the velocity in the time R / V [typical speed V]. Smaller: smoother |
+| `trajectory_max_offset` | `1.0` | Largest distance from the mask center, as a fraction of the circular equivalent radius ($r_k$); `null`: no limit. Smaller: closer to the mask, less smooth |
+| `trajectory_position_sigma` | `0.35` | Uncertainty of the mask center, as a fraction of the circular equivalent radius ($r_k$) |
+| `trajectory_movement_sigma` | `1.0` | Uncertainty of the movement, as a fraction of the typical speed ($V$) |
+| `trajectory_acceleration_sigma` | `1.0` | Normal change of the velocity within the time $T$, as a fraction of the typical speed ($V$). Smaller: smoother |
 | `trajectory_end_sigma` | `0.35` | Factor of the uncertainty of the mask center at the first and last mask; `1`: no stronger pull at the ends |
 
 The defaults were chosen with hourly 4-km MCS data and tested without changes on the demo data: convective cells (NEXRAD, 0.5 km, 5 minutes), MCS (Himawari, WRF, IMERG), and daily Z500 anomalies (ERA5).
+
+## Variables in the statistics files
+
+All the variables have the dimensions `[tracks, times]` (one value per track and time in the row tables). `<mask>` is `ccs` or `pf` for MCS tracking, and `feature` for all other feature types. `ccs` is the cold cloud shield (`cloudtracknumber`), and `pf` is the rain or reflectivity (`track_number_for_speed`).
+
+**Trajectory step** (`run_trajectory`):
+
+| Variable | Units | Meaning |
+| --- | --- | --- |
+| `<mask>_lat_track`, `<mask>_lon_track` | degrees | Smooth trajectory, $p_k$ |
+| `<mask>_lat_mask`, `<mask>_lon_mask` | degrees | Center of the final mask, $x_k$ |
+| `<mask>_track_offset` | km | Distance between the two |
+
+The trajectory is missing (NaN) before the first and after the last mask. At times without a mask in between, it is there, and the center and the distance are missing.
+
+**Speed step** (`run_speed`): with `speed_ccs: True`, the same variables with the prefix `ccs_` are the movement of the cloud shield, and the ones without a prefix do not change.
+
+| Variable | Units | Meaning |
+| --- | --- | --- |
+| `movement_distance` | km per time step | Distance of the movement to the next time |
+| `movement_distance_x`, `movement_distance_y` | km per time step | Its eastward and northward components, $d_k$ |
+| `movement_speed` | m/s | Speed |
+| `movement_theta` | degrees | Direction, 0: northward, 90: eastward |
+| `movement_u`, `movement_v` | m/s | Eastward and northward components of the speed |
+
+In wind shear, rain and anvil move differently: for the MCS of January and July 2020 (IMERG, 6896 tracks), the two movements differ by more than 20 km/h in 37 % of the tracks, and in 4 % they have opposite directions.
 
 ## Test with one year of MCS
 
@@ -91,11 +201,22 @@ Global MCS of 2020 (IMERG, 0.1 degree, 8784 hourly files, 41,307 tracks), one Pe
 | Movement (`run_speed`) | 13 min | 15 min | 28 min |
 | Trajectory (`run_trajectory`) | 1.7 min | 1.5 min | 2.2 min |
 
+The files of different times are independent, and so are the tracks, so the workers share both. Only the reading and writing of the statistics is done by one process. With a Dask scheduler (`run_parallel: 2`, as in the stats jobs of a campaign with `--stats-nodes`), more nodes make the parallel parts faster. MRMS 2024 (8755 hourly files, 84,647 tracks, dense file of 1 GB), median of 3 runs for the trajectory:
+
+| Workers | Trajectory, cloud and PF | of this, reading the masks | Movement of the cloud shield |
+| --- | --- | --- | --- |
+| 32 (1 node) | 83 s | 64 s | 185 s |
+| 64 (1 node) | 54 s | 36 s | 115 s |
+| 100 (1 node) | 46 s | 27 s | 100 s |
+| 200 (2 nodes) | 38 s | 21 s | 73 s |
+
+One node is enough for the trajectory step: the fits take 2 to 5 s and the writing 11 s, however many nodes there are. More nodes help the speed step more.
+
 Statistics made before December 2026 with `area_method: latlon` have movement distances and speeds from a mean pixel length. The current code uses the east-west and north-south grid steps, so its values are different away from the equator. `run_trajectory.py` keeps the movement that is in the file.
 
 ## Limits
 
 - The trajectory uses later times too, so it cannot be made in real time.
-- Features are identified in every frame on its own, so a cloud shield can be one feature at one time and several at the next. The feature that continues the track can then be many times larger or smaller, and its center moves by hundreds of km. The trajectory follows within the limit, so a kink can stay. A larger `trajectory_max_offset` removes it.
+- Features are identified in every frame on its own, so what is one feature at one time can be several at the next, for example a large cloud shield. The feature that continues the track can then be many times larger or smaller, and its center jumps. The trajectory follows within the limit, so a kink can stay. A larger `trajectory_max_offset` removes it.
 - With `area_method: fixed`, the movement components are along the grid axes. On a grid that is not aligned with north they are slightly rotated.
 - Use `movement_speed` for the propagation speed, not the steps of the trajectory.
