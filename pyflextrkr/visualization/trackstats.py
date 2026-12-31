@@ -79,6 +79,38 @@ def _select_mcs_idc_tracks(dss, start_datetime, end_datetime):
     return idx_mcs, idx_idc, bt_last
 
 #-----------------------------------------------------------------------
+def _center_names(track_center, lon_name, lat_name):
+    """
+    Names of the variables with the track positions.
+
+    Args:
+        track_center: string or None
+            Name of a smooth trajectory in the file (step run_trajectory: 'ccs', 'pf' or 'feature'); None: the default variables.
+        lon_name, lat_name: string
+            The default variables (center of the feature).
+
+    Returns:
+        lon_name, lat_name: string
+    """
+    return (f'{track_center}_lon_track', f'{track_center}_lat_track') if track_center else (lon_name, lat_name)
+
+#-----------------------------------------------------------------------
+def _check_center(dss, trackstats_file, names):
+    """
+    Stop with a clear message if the statistics do not have the trajectory of track_center.
+
+    Args:
+        dss: xarray Dataset
+            Track statistics.
+        trackstats_file: string
+            Its file name, for the message.
+        names: sequence of strings
+            Variables with the track positions.
+    """
+    if any(name not in dss.variables for name in names):
+        raise ValueError(f"{trackstats_file} has no {list(names)}: run the trajectory step first (runscripts/run_trajectory.py)")
+
+#-----------------------------------------------------------------------
 def get_mcs_track_stats(trackstats_file, start_datetime, end_datetime, dt_thres, use_smooth=True, track_idc=False, track_center=None):
     """
     Subset tracks statistics data within start/end datetime
@@ -108,10 +140,9 @@ def get_mcs_track_stats(trackstats_file, start_datetime, end_datetime, dt_thres,
                 idc: dictionary of the IDC tracks: bt, lon, lat (tracks, times) and bt_last (tracks,), numpy arrays
     """
     # Read track stats file
-    center_names = [f'{track_center}_lon_track', f'{track_center}_lat_track'] if track_center else []
+    center_names = list(_center_names(track_center, None, None)) if track_center else []
     dss = load_trackstats(trackstats_file, variables=['base_time', 'meanlon', 'meanlat', 'meanlon_smooth', 'meanlat_smooth', 'pf_lon', 'pf_lat', 'pf_lon_centroid', 'pf_lat_centroid', 'pf_area'] + center_names, fragments=False)
-    if any(name not in dss.variables for name in center_names):
-        raise ValueError(f"{trackstats_file} has no {center_names}: run the trajectory step first (runscripts/run_trajectory.py)")
+    _check_center(dss, trackstats_file, center_names)
     if track_idc:
         idx, idx_idc, bt_last = _select_mcs_idc_tracks(dss, start_datetime, end_datetime)
         ntracks, time_res = len(idx), dss.attrs['time_resolution_hour']
@@ -168,7 +199,7 @@ def get_mcs_track_stats(trackstats_file, start_datetime, end_datetime, dt_thres,
     return track_dict
 
 #-----------------------------------------------------------------------
-def get_cell_track_stats(trackstats_file, start_datetime, end_datetime, dt_thres, min_hours=0.0):
+def get_cell_track_stats(trackstats_file, start_datetime, end_datetime, dt_thres, min_hours=0.0, track_center=None):
     """
     Subset tracks statistics data within start/end datetime
 
@@ -185,13 +216,18 @@ def get_cell_track_stats(trackstats_file, start_datetime, end_datetime, dt_thres
             Only the tracks that live at least this long [hour] (0: all). The track numbers (track index + 1 in the
             whole file) of these tracks are returned as 'tracknumbers_all' (None: all tracks), to take the other
             tracks out of the pixel-level masks.
+        track_center: string, optional
+            Name of a smooth trajectory in the file (step run_trajectory, 'feature' for this tracking) that is drawn instead of the
+            center of the feature (default None).
 
     Returns:
         track_dict: dictionary
             Dictionary containing track stats data.
     """
     # Read track stats file
-    dss = load_trackstats(trackstats_file, variables=['base_time', 'cell_meanlon', 'cell_meanlat'], fragments=False)
+    lon_name, lat_name = _center_names(track_center, 'cell_meanlon', 'cell_meanlat')
+    dss = load_trackstats(trackstats_file, variables=['base_time', lon_name, lat_name], fragments=False)
+    _check_center(dss, trackstats_file, [lon_name, lat_name])
     idx, ntracks, time_res = _select_tracks(dss, start_datetime, end_datetime)
 
     # Only the tracks that live at least min_hours
@@ -220,8 +256,8 @@ def get_cell_track_stats(trackstats_file, start_datetime, end_datetime, dt_thres
         'tracknumbers_all' : tracknumbers_all,
         'lifetime' : lifetime,
         'cell_bt' : dss['base_time'].isel(tracks=idx),
-        'cell_lon' : dss['cell_meanlon'].isel(tracks=idx),
-        'cell_lat' : dss['cell_meanlat'].isel(tracks=idx),
+        'cell_lon' : dss[lon_name].isel(tracks=idx),
+        'cell_lat' : dss[lat_name].isel(tracks=idx),
         'start_split_tracknumber' : dss['start_split_tracknumber'].isel(tracks=idx),
         'end_merge_tracknumber' : dss['end_merge_tracknumber'].isel(tracks=idx),
         'dt_thres': dt_thres,
@@ -231,7 +267,7 @@ def get_cell_track_stats(trackstats_file, start_datetime, end_datetime, dt_thres
     return track_dict
 
 #-----------------------------------------------------------------------
-def get_generic_track_stats(trackstats_file, start_datetime, end_datetime, dt_thres):
+def get_generic_track_stats(trackstats_file, start_datetime, end_datetime, dt_thres, track_center=None):
     """
     Subset tracks statistics data within start/end datetime
 
@@ -244,13 +280,18 @@ def get_generic_track_stats(trackstats_file, start_datetime, end_datetime, dt_th
             End datetime to subset tracks.
         dt_thres: timedelta
             A timedelta threshold to retain tracks.
+        track_center: string, optional
+            Name of a smooth trajectory in the file (step run_trajectory, 'feature' for this tracking) that is drawn instead of the
+            center of the feature (default None).
 
     Returns:
         track_dict: dictionary
             Dictionary containing track stats data.
     """
     # Read track stats file
-    dss = load_trackstats(trackstats_file, variables=['base_time', 'meanlon', 'meanlat'], fragments=False)
+    lon_name, lat_name = _center_names(track_center, 'meanlon', 'meanlat')
+    dss = load_trackstats(trackstats_file, variables=['base_time', lon_name, lat_name], fragments=False)
+    _check_center(dss, trackstats_file, [lon_name, lat_name])
     idx, ntracks, time_res = _select_tracks(dss, start_datetime, end_datetime)
 
     # Calculate track lifetime
@@ -261,8 +302,8 @@ def get_generic_track_stats(trackstats_file, start_datetime, end_datetime, dt_th
         'ntracks': ntracks,
         'lifetime': lifetime,
         'base_time': dss['base_time'].isel(tracks=idx),
-        'meanlon': dss['meanlon'].isel(tracks=idx),
-        'meanlat': dss['meanlat'].isel(tracks=idx),
+        'meanlon': dss[lon_name].isel(tracks=idx),
+        'meanlat': dss[lat_name].isel(tracks=idx),
         # 'start_split_tracknumber': dss['start_split_tracknumber'].isel(tracks=idx),
         # 'end_merge_tracknumber': dss['end_merge_tracknumber'].isel(tracks=idx),
         'dt_thres': dt_thres,

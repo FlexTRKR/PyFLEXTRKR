@@ -392,7 +392,8 @@ def main(argv=None, legacy_name=None):
 
     # Get track stats data (cell tracks initiated within the period, or lookback_days before it)
     start_datetime_4stats = (pd.to_datetime(start_datetime) - pd.Timedelta(days=lookback_days)).strftime('%Y-%m-%dT%H:%M:%S')
-    track_dict = get_cell_track_stats(trackstats_file, start_datetime_4stats, end_datetime, dt_thres, min_hours=min_hours)
+    track_dict = get_cell_track_stats(trackstats_file, start_datetime_4stats, end_datetime, dt_thres, min_hours=min_hours,
+                                      track_center=args_dict.get('track_center'))
 
     # Serial option (run_parallel=0) or parallel option (run_parallel=1)
     run_frames(cell_map.work_for_time_loop, datafiles, track_dict, map_info, plot_info, config,

@@ -78,6 +78,25 @@ def test_cell_generic_and_cartesian_track_stats(synthetic):
     assert 'track_pflon' not in trackstats.get_cartesian_track_stats(paths['mcs_stats'], *period, with_pf=False)
 
 
+def test_track_center_of_cell_and_generic_track_stats(synthetic, tmp_path):
+    _, paths = synthetic
+    period = ('2025-06-01T00:00:00', '2025-06-01T04:00:00', DT)
+    # (function, statistics, default position variables, names of the positions in the result)
+    cases = [(trackstats.get_cell_track_stats, 'cell_stats', ('cell_meanlon', 'cell_meanlat'), ('cell_lon', 'cell_lat')),
+             (trackstats.get_generic_track_stats, 'mcs_stats', ('meanlon', 'meanlat'), ('meanlon', 'meanlat'))]
+    # Loop over the map families: the trajectory is drawn if asked for, and a file without it stops with a clear message
+    for k, (function, stats, (lon, lat), (out_lon, out_lat)) in enumerate(cases):
+        with pytest.raises(ValueError, match='run_trajectory.py'):
+            function(paths[stats], *period, track_center='feature')
+        ds = xr.open_dataset(paths[stats]).load()
+        ds['feature_lon_track'], ds['feature_lat_track'] = ds[lon] + 1.0, ds[lat] - 2.0
+        ds.to_netcdf(tmp_path / f'{k}.nc')
+        default = function(str(tmp_path / f'{k}.nc'), *period)
+        track = function(str(tmp_path / f'{k}.nc'), *period, track_center='feature')
+        np.testing.assert_allclose(track[out_lon].values, default[out_lon].values + 1.0)
+        np.testing.assert_allclose(track[out_lat].values, default[out_lat].values - 2.0)
+
+
 def test_cell_track_stats_min_hours(synthetic):
     _, paths = synthetic
     period = ('2025-06-01T00:00:00', '2025-06-01T04:00:00', DT)

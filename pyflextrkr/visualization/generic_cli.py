@@ -289,7 +289,7 @@ def main(argv=None, legacy_name=None):
     print(f'Figure size (width, height) in inches: {figsize}')
 
     # Get track stats data
-    track_dict = get_generic_track_stats(trackstats_file, start_datetime_4stats, end_datetime, dt_thres)
+    track_dict = get_generic_track_stats(trackstats_file, start_datetime_4stats, end_datetime, dt_thres, track_center=args_dict.get('track_center'))
 
     # Serial option (run_parallel=0) or parallel option (run_parallel=1)
     run_frames(generic_map.work_for_time_loop, datafiles, track_dict, map_info, plot_info, config,

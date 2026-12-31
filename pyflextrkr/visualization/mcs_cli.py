@@ -78,9 +78,6 @@ def parse_cmd_args(argv=None, legacy_name=None):
                              "the colorbar (default: the color of the last interval)")
     parser.add_argument("--track_smooth", type=int, default=1,
                         help="use the smoothed track center (meanlon_smooth, meanlat_smooth) if the stats file has it (0:no, 1:yes)")
-    parser.add_argument("--track_center", default=None,
-                        help="draw a smooth trajectory of the trajectory step (run_trajectory) as the track center: ccs or pf "
-                             "(<name>_lon_track, <name>_lat_track of the stats file; default: --track_smooth decides)")
     parser.add_argument("--perim_thick", type=float, default=None, help="MCS outline width [km] (default 10, 6 for 1-panel tbze)")
     parser.add_argument("--perim_width", type=int, default=None, help="MCS outline width in pixels (replaces --perim_thick)")
     parser.add_argument("--perim_color", default=None, help="draw the MCS outlines in this color (default: magenta on Tb, a color per track on 1 panel)")
@@ -444,8 +441,9 @@ def main(argv=None, legacy_name=None):
     enddate = config["enddate"]
     if trackstats_file is None:
         if product == 'tb':
-            # Tb-only MCS tracking
-            trackstats_file = f"{stats_path}{config['mcstbstats_filebase']}{startdate}_{enddate}.nc"
+            # Tb-only MCS tracking (the movement and the trajectories are only in the final statistics)
+            filebase = config['mcsfinal_filebase'] if args_dict.get('track_center') else config['mcstbstats_filebase']
+            trackstats_file = f"{stats_path}{filebase}{startdate}_{enddate}.nc"
         else:
             trackstats_file = f"{stats_path}{config['mcsfinal_filebase']}{startdate}_{enddate}.nc"
     if pixeltracking_path is None:
