@@ -141,7 +141,8 @@ def test_text_of_colorbars_at_the_right_stays_inside_the_figure(spacing_auto):
 
 
 def test_nothing_moves_when_the_text_fits():
-    fig, ax, (cax1, cax2) = make_colorbars(10, 6, fontsize=8, vertical=True, step=0.075)
+    # A distance with about 10 points to spare on both sides: the width of the text changes by a few points between matplotlib versions
+    fig, ax, (cax1, cax2) = make_colorbars(10, 6, fontsize=8, vertical=True, step=0.09)
     positions = [a.get_position(original=True).bounds for a in (ax, cax1, cax2)]
     keep_colorbar_text_inside(fig, [(ax, [cax1, cax2])], 'vertical')
     assert [a.get_position(original=True).bounds for a in (ax, cax1, cax2)] == positions

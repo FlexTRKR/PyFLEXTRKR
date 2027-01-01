@@ -1,6 +1,6 @@
 """
 Tests of tests/tbpf_compare.py, the comparison of two tracking runs that the identity tests rely on: it has to find a changed value, a changed
-attribute, a missing variable or file, and must not find the time stamp Created_on or the difference between a dense file and its row tables.
+attribute, a missing variable or file, and must not find the time stamps (Created_on, trajectory_created_on) or the difference between a dense file and its row tables.
 Synthetic files only.
 """
 import os
@@ -127,3 +127,30 @@ def test_compare_runs_reads_the_row_folders_of_the_second_run(tmp_path):
     assert report["differences"] == [] and report["compared"]["stats"] == 4
     # without rows_b the row folder is not found where the dense file is expected
     assert compare_runs(str(tmp_path / "a"), str(tmp_path / "b"))["differences"] == ["stats/mcs_tracks_: only in the first run"]
+
+
+def test_variables_of_an_extra_step_are_expected_in_the_second_run_only(tmp_path):
+    """The variables of a step that only the second run has are accepted by name, in both formats; any other difference is still found."""
+    dense = _write(tmp_path, _dense_pf())
+    final = "mcs_tracks_final_20250101.0000_20250102.0000"
+    for name in ("a", "b", "c"):
+        _make_run(tmp_path / name)
+    shutil.copy(dense, tmp_path / "a" / "stats" / f"{final}.nc")
+    a, b, c = (str(tmp_path / name) for name in "abc")
+    # The second runs (b: dense, c: rows) have a copy of a [tracks, times] variable with a new name and the time stamp of the step
+    tables = dense_to_rows(dense)
+    source = tables.meta["vars_2d"][0]
+    with xr.open_dataset(dense, mask_and_scale=False, decode_times=False) as ds:
+        changed = ds.load().copy()
+    changed["new_var"] = changed[source].copy()
+    changed.attrs["trajectory_created_on"] = "Mon"
+    path = f"{b}/stats/{final}.nc"
+    changed.to_netcdf(path)
+    write_rows(dense_to_rows(path), f"{c}/stats/{final}.rows")
+    # Loop over the formats of the second run: not expected, expected, and a variable that is expected but missing
+    for second, rows in ((b, False), (c, True)):
+        found = compare_runs(a, second, rows_b=rows)["differences"]
+        assert found and all("new_var" in d or d.startswith("stats/mcs_tracks_final_: meta.") for d in found)
+        assert compare_runs(a, second, rows_b=rows, extra_final_b=["new_var"])["differences"] == []
+        found = compare_runs(a, second, rows_b=rows, extra_final_b=["new_var", "not_there"])["differences"]
+        assert len(found) == 1 and "not_there: expected in" in found[0]

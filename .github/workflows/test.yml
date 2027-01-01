@@ -14,16 +14,16 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Linux: the supported platform; CI Success requires both Python versions
+  # Linux: the supported platform; CI Success requires every Python version
   build:
     runs-on: ubuntu-latest
     # A hung test stops the job after 30 minutes (GitHub's default limit is 6 hours)
     timeout-minutes: 30
     strategy:
-      # A failure with one Python version does not cancel the other, so each reports its own results
+      # A failure with one Python version does not cancel the others, so each reports its own results
       fail-fast: false
       matrix:
-        python-version: ["3.11", "3.12"]
+        python-version: ["3.11", "3.12", "3.13", "3.14"]
 
     steps:
       - name: Check out the code

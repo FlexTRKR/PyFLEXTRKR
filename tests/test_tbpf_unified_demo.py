@@ -2,7 +2,8 @@
 The unified Tb+PF workflow (runscripts/run_mcs_tbpf_unified.py) gives the results of the old scripts on the Tb+PF demo data: every
 cloudid file, pairwise link, statistics file and pixel-level file is the same as that of the run of the old script on the same input, for the
 dense statistics (stats_format: dense) and, as row tables, for stats_format: rows (the tables equal what dense_to_rows makes of the dense file
-of the old script).
+of the old script). The demo configs also run the trajectory step, which the old scripts do not have: its variables are expected in the final
+statistics of the unified script only.
 
 Each case runs the old script and the unified script (twice: dense and rows) on one demo data set of 48 hourly files, in its own root
 folder, with the Dask LocalCluster of the demo config (a compute node). The cases:
@@ -23,6 +24,7 @@ import sys
 
 import pytest
 
+from pyflextrkr.trajectory import output_names
 from tbpf_compare import compare_runs
 
 pytestmark = [pytest.mark.local, pytest.mark.demo]
@@ -40,6 +42,8 @@ CASES = {
 }
 # keys of the MCSMIP definition for the configs that were written for the definition of Feng et al.
 MCSMIP_KEYS = "mcs_min_rainvol_thresh: 20000\nmcs_volrain_duration_thresh: 1.0\n"
+# Variables of the trajectory step (run_trajectory in the demo configs) for the cloud and the precipitation mask, not made by the old scripts
+TRAJECTORY_VARIABLES = output_names("ccs") + output_names("pf")
 
 
 def _data_input(subdir):
@@ -129,7 +133,7 @@ def runner(tmp_path_factory):
 @pytest.mark.parametrize("case", list(CASES))
 def test_unified_dense_equals_the_old_script(runner, case):
     legacy, unified = runner.run(case, "legacy"), runner.run(case, "dense")
-    report = compare_runs(legacy, unified)
+    report = compare_runs(legacy, unified, extra_final_b=TRAJECTORY_VARIABLES)
     print(f"{case}: compared {report['compared']}")
     assert report["compared"]["stats"] >= 7 and report["compared"]["pixel"] > 0 and report["compared"]["tracking"] > 0
     assert report["differences"] == []
@@ -138,7 +142,7 @@ def test_unified_dense_equals_the_old_script(runner, case):
 @pytest.mark.parametrize("case", list(CASES))
 def test_unified_rows_equals_the_old_script(runner, case):
     legacy, rows = runner.run(case, "legacy"), runner.run(case, "rows")
-    report = compare_runs(legacy, rows, rows_b=True)
+    report = compare_runs(legacy, rows, rows_b=True, extra_final_b=TRAJECTORY_VARIABLES)
     print(f"{case}: compared {report['compared']}")
     assert report["compared"]["stats"] >= 7 and report["compared"]["pixel"] > 0 and report["compared"]["tracking"] > 0
     assert report["differences"] == []

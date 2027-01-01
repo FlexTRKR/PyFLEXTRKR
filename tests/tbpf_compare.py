@@ -5,7 +5,7 @@ scripts (tests/test_tbpf_unified_demo.py) and that a stitched run gives the resu
 A run is a root folder with the folders tracking/ (cloudid_*.nc, track_*.nc, the pairwise links), stats/ (tracknumbers, trackstats, the MCS
 statistics files, as dense netCDF files or as row folders .rows) and mcstracking/<startdate>_<enddate>/ (the pixel-level files). Files are
 the same if every variable has the same dimensions, dtype, values (NaN equals NaN) and attributes and the global attributes are the same,
-except the time stamps Created_on and Created (the time the step ran). A row folder is compared with a dense file or another row folder through the
+except the time stamps Created_on, Created and trajectory_created_on (the time the step ran). A row folder is compared with a dense file or another row folder through the
 tables that rowstats makes of them.
 
     python tests/tbpf_compare.py ROOT_A ROOT_B [--rows-a] [--rows-b] [--tracking-a DIR] [--tracking-b DIR]
@@ -23,8 +23,8 @@ import xarray as xr
 
 from pyflextrkr.rowstats import dense_to_rows, read_tables, table_differences
 
-# Time stamps of the global attributes: the time the step ran (Created_on; the tracknumbers file calls it Created)
-IGNORED_GLOBAL_ATTRS = ("Created_on", "Created")
+# Time stamps of the global attributes: the time the step ran (Created_on; the tracknumbers file calls it Created, the trajectory step adds its own)
+IGNORED_GLOBAL_ATTRS = ("Created_on", "Created", "trajectory_created_on")
 # The statistics files of a run, by the beginning of their names (the dates follow): a dense file is <name><dates>.nc, row tables
 # <name><dates>.rows. The dense trackstats and the files of the steps are compared when both runs have them.
 STATS_FILES = ("tracknumbers_", "trackstats_sparse_", "trackstats_", "mcs_tracks_", "mcs_tracks_pf_", "mcs_tracks_robust_",
@@ -45,7 +45,7 @@ def _attrs_equal(a, b):
     return True
 
 
-def netcdf_differences(path_a, path_b, ignore_global_attrs=IGNORED_GLOBAL_ATTRS):
+def netcdf_differences(path_a, path_b, ignore_global_attrs=IGNORED_GLOBAL_ATTRS, extra_b=()):
     """
     What differs between two netCDF files.
 
@@ -54,6 +54,8 @@ def netcdf_differences(path_a, path_b, ignore_global_attrs=IGNORED_GLOBAL_ATTRS)
             The files.
         ignore_global_attrs: tuple of strings (default: IGNORED_GLOBAL_ATTRS)
             Global attributes that may differ.
+        extra_b: iterable of strings (default: ())
+            Variables that only the second file is expected to have; one that it lacks is a difference.
 
     Returns:
         differences: list of strings
@@ -64,6 +66,9 @@ def netcdf_differences(path_a, path_b, ignore_global_attrs=IGNORED_GLOBAL_ATTRS)
     with xr.open_dataset(path_a, mask_and_scale=False, decode_times=False) as a, \
             xr.open_dataset(path_b, mask_and_scale=False, decode_times=False) as b:
         names_a, names_b = set(a.variables), set(b.variables)
+        # The variables that only the second file should have
+        out += [f"{name}: expected in the second file" for name in extra_b if name not in names_b]
+        names_b -= set(extra_b)
         for name in sorted(names_a ^ names_b):
             out.append(f"{name}: only in the {'first' if name in names_a else 'second'} file")
         # Loop over the variables of both files: dimensions, dtype, values and attributes
@@ -93,7 +98,31 @@ def _tables(path):
     return read_tables(path) if os.path.isdir(path) else dense_to_rows(path)
 
 
-def stats_differences(path_a, path_b):
+def _without(tables, names):
+    """
+    Take [tracks, times] variables out of row tables: their columns and what the meta data say about them.
+
+    Args:
+        tables: RowTables
+            The tables; they are changed.
+        names: iterable of strings
+            Names of the variables.
+
+    Returns:
+        missing: list of strings
+            The names that the tables do not have.
+    """
+    missing = [name for name in names if name not in tables.entries]
+    # Loop over the variables of the tables: the column, the name in the list of variables and the entries of the meta data
+    for name in set(names) - set(missing):
+        del tables.entries[name]
+        tables.meta["vars_2d"] = [v for v in tables.meta["vars_2d"] if v != name]
+        for key in ("dtypes", "fill", "attrs", "dims_of"):
+            tables.meta[key].pop(name, None)
+    return missing
+
+
+def stats_differences(path_a, path_b, extra_b=()):
     """
     What differs between two statistics files, each a dense netCDF file or a row folder: two netCDF files file as they are, otherwise the
     row tables are compared (columns, dtypes, values, fill values, attributes, dimensions).
@@ -101,13 +130,17 @@ def stats_differences(path_a, path_b):
     Args:
         path_a, path_b: string
             The files or folders.
+        extra_b: iterable of strings (default: ())
+            [tracks, times] variables that only the second file is expected to have; one that it lacks is a difference.
 
     Returns:
         differences: list of strings
     """
     if not os.path.isdir(path_a) and not os.path.isdir(path_b):
-        return netcdf_differences(path_a, path_b)
-    return table_differences(_tables(path_a), _tables(path_b))
+        return netcdf_differences(path_a, path_b, extra_b=extra_b)
+    tables_a, tables_b = _tables(path_a), _tables(path_b)
+    missing = [f"entries.{name}: expected in second" for name in _without(tables_b, extra_b)]
+    return missing + table_differences(tables_a, tables_b, ignore_global_attrs=IGNORED_GLOBAL_ATTRS)
 
 
 def _period_length(path):
@@ -147,7 +180,7 @@ def _stats_path(root, name, rows):
     return longest[0] if len(longest) == 1 else None
 
 
-def compare_runs(root_a, root_b, rows_b=False, rows_a=False, tracking_a="tracking", tracking_b="tracking"):
+def compare_runs(root_a, root_b, rows_b=False, rows_a=False, tracking_a="tracking", tracking_b="tracking", extra_final_b=()):
     """
     Compare two runs: the pairwise links and cloudid files, the statistics files and the pixel-level files.
 
@@ -162,6 +195,9 @@ def compare_runs(root_a, root_b, rows_b=False, rows_a=False, tracking_a="trackin
         tracking_a, tracking_b: string (default: 'tracking')
             Folder of the cloudid and track files of each run below its root (the folder of links that the stats job of a stitched campaign
             makes, e.g. 'tracking/campaign_p0_p2', for a stitched run).
+        extra_final_b: iterable of strings (default: ())
+            [tracks, times] variables that only the final statistics (mcs_tracks_final) of the second run are expected to have: those of an
+            optional step that the first run does not have.
 
     Returns:
         report: dictionary
@@ -195,7 +231,7 @@ def compare_runs(root_a, root_b, rows_b=False, rows_a=False, tracking_a="trackin
             differences.append(f"stats/{name}: only in the {'second' if path_a is None else 'first'} run")
             continue
         compared["stats"] += 1
-        differences += [f"stats/{name}: {d}" for d in stats_differences(path_a, path_b)]
+        differences += [f"stats/{name}: {d}" for d in stats_differences(path_a, path_b, extra_b=extra_final_b if name == "mcs_tracks_final_" else ())]
 
     # The pixel-level files of the MCS
     pixels_a = sorted(glob.glob(f"{root_a}/mcstracking/*/mcstrack_*.nc"))

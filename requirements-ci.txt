@@ -23,6 +23,16 @@ PyYAML
 pytz
 cftime
 
+# Dask clusters and the step timing (pip's dask does not install distributed; without these packages their tests are skipped)
+distributed
+psutil
+
+# Maps and animations (without these packages the tests of the visualization are skipped)
+matplotlib
+cartopy
+colorcet
+colormaps
+
 # Testing (pytest-xdist: CI runs the tests in one process per CPU, pytest -n auto)
 pytest>=7.0
 pytest-xdist
