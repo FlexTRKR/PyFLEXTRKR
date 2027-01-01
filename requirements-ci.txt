@@ -23,9 +23,11 @@ PyYAML
 pytz
 cftime
 
-# Dask clusters and the step timing (pip's dask does not install distributed; without these packages their tests are skipped)
+# Dask clusters, the step timing and the Dask performance report (pip's dask does not install distributed and bokeh; without these
+# packages their tests are skipped)
 distributed
 psutil
+bokeh
 
 # Maps and animations (without these packages the tests of the visualization are skipped)
 matplotlib
