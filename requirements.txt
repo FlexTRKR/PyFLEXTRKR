@@ -1,5 +1,5 @@
 astropy
-dask
+dask[distributed]
 easygems
 healpix
 healpy

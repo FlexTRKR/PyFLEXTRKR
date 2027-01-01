@@ -116,10 +116,12 @@ def test_the_functions_of_the_steps_for_both_formats_and_both_definitions():
 
 
 def test_the_optional_steps_are_in_the_list_only_when_their_flag_is_on(monkeypatch):
-    # rainmap has its own module (imported only when the flag is on): a stand-in module is enough here
-    fake = types.ModuleType("pyflextrkr.rainmap_driver")
-    fake.rainmap_driver = lambda config: None
-    monkeypatch.setitem(sys.modules, "pyflextrkr.rainmap_driver", fake)
+    # rainmap and regrid_mask have their own modules (imported only when the flag is on): stand-in modules are enough here, and the one of
+    # regrid_mask needs ESMF, which pip cannot install
+    for module, function in (("rainmap_driver", "rainmap_driver"), ("regrid_tracking_mask", "regrid_tracking_mask")):
+        fake = types.ModuleType(f"pyflextrkr.{module}")
+        setattr(fake, function, lambda config: None)
+        monkeypatch.setitem(sys.modules, f"pyflextrkr.{module}", fake)
     config = _config(mcsrobust_filebase="r_")
     assert [s[0] for s in unified.build_steps(config)][-1] == "speed"
     on = unified.build_steps(dict(config, run_rainmap=True, run_trackpcp=True, run_remap_healpix=True, run_regrid_mask=True))

@@ -139,6 +139,7 @@ def test_cprofile_only_for_the_listed_steps(tmp_path):
 
 def test_dask_client_gives_report_and_worker_count(tmp_path):
     distributed = pytest.importorskip("distributed")
+    pytest.importorskip("bokeh")            # the performance report of Dask is drawn with bokeh
     with distributed.Client(processes=False, n_workers=1, threads_per_worker=1, dashboard_address=None) as client:
         with timed_step("dask", _config(tmp_path), client=client):
             assert client.submit(sum, [1, 2, 3]).result() == 6

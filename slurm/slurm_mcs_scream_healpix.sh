@@ -28,7 +28,7 @@ scheduler_file=$SCRATCH/scheduler_${random_str}.json
 rm -f $scheduler_file
 
 module load python
-source activate /global/common/software/m1867/python/pyflex-dev
+source activate /global/common/software/m1867/python/pyflex27.1
 
 # Set environment variables for timeouts globally
 export DASK_DISTRIBUTED__COMM__TIMEOUTS__CONNECT=3600s

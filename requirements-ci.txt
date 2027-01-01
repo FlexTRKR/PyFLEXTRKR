@@ -23,6 +23,17 @@ PyYAML
 pytz
 cftime
 
+# Dask clusters, the step timing and the Dask performance report (without these packages their tests are skipped)
+distributed
+psutil
+bokeh
+
+# Maps and animations (without these packages the tests of the visualization are skipped)
+matplotlib
+cartopy
+colorcet
+colormaps
+
 # Testing (pytest-xdist: CI runs the tests in one process per CPU, pytest -n auto)
 pytest>=7.0
 pytest-xdist
